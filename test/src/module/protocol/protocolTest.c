@@ -1295,6 +1295,11 @@ testRun(void)
         TEST_RESULT_VOID(protocolKeepAlive(), "keep alive");
 
         // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("call remote lock write before any remotes exist");
+
+        TEST_RESULT_VOID(protocolRemoteLockWrite(STRDEF("db-backup-1.lock"), (LockWriteParam){0}), "remote lock write");
+
+        // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("simple protocol start");
 
         StringList *argList = strLstNew();
@@ -1436,6 +1441,17 @@ testRun(void)
         HRN_CFG_LOAD(cfgCmdBackup, argList);
 
         TEST_ASSIGN(client, protocolRemoteGet(protocolStorageTypePg, 0, true), "get remote protocol");
+
+        // Add a fake local protocol to ensure lock data is only written to remotes
+        lstInsert(protocolHelper.clientList, 0, &protocolHelperClientAdd);
+
+        TEST_RESULT_VOID(
+            protocolRemoteLockWrite(STRDEF("db-backup-1.lock"), (LockWriteParam){.size = VARUINT64(3159000)}), "remote lock write");
+        lstRemoveIdx(protocolHelper.clientList, 0);
+
+        // The remote holds the lock in the default lock path
+        lockInit(STRDEF("/tmp/pgbackrest"), cfgOptionStr(cfgOptExecId));
+        TEST_RESULT_UINT(varUInt64(lockReadP(STRDEF("db-backup-1.lock")).data.size), 3159000, "check size");
 
         TEST_RESULT_VOID(protocolFree(), "free local and remote protocol objects");
 

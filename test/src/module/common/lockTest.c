@@ -146,6 +146,10 @@ testRun(void)
 
                 TEST_RESULT_BOOL(lockAcquireP(lockFileExecName), true, "succeed on same execId");
 
+                // The lock file is only written by the process that holds the actual lock
+                TEST_RESULT_VOID(lockWriteP(lockFileExecName, .size = VARUINT64(3159000)), "write lock data");
+                TEST_RESULT_PTR(lockReadP(lockFileExecName).data.size, NULL, "check size is NULL");
+
                 TEST_ERROR_FMT(
                     lockAcquireP(lockFileExec2Name), LockAcquireError,
                     "unable to acquire lock on file '" TEST_PATH "/%s': Resource temporarily unavailable\n"

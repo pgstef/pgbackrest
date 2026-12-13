@@ -6,7 +6,14 @@ Command Lock Handler
 #include "command/lock.h"
 #include "common/debug.h"
 #include "common/log.h"
+#include "common/time.h"
 #include "config/config.h"
+#include "protocol/helper.h"
+
+/***********************************************************************************************************************************
+Minimum time between lock data writes to remotes
+***********************************************************************************************************************************/
+#define CMD_LOCK_REMOTE_WRITE_TIME                                  ((TimeMSec)30000)
 
 /***********************************************************************************************************************************
 Local variables
@@ -14,6 +21,8 @@ Local variables
 static struct CmdLockLocal
 {
     bool held;                                                      // Is the lock being held?
+    unsigned int remoteState;                                       // State of the last lock data written to remotes
+    TimeMSec remoteTime;                                            // Time the lock data was last written to remotes
 } cmdLockLocal;
 
 /***********************************************************************************************************************************
@@ -143,6 +152,28 @@ cmdLockOwn(void)
     FUNCTION_LOG_RETURN(BOOL, result);
 }
 
+/***********************************************************************************************************************************
+Get the state of lock data as a bit mask. The state is the fields set and whether the copy is complete.
+***********************************************************************************************************************************/
+static unsigned int
+cmdLockDataState(const LockWriteParam data)
+{
+    FUNCTION_TEST_BEGIN();
+        FUNCTION_TEST_PARAM(VARIANT, data.percentComplete);
+        FUNCTION_TEST_PARAM(VARIANT, data.sizeComplete);
+        FUNCTION_TEST_PARAM(VARIANT, data.size);
+    FUNCTION_TEST_END();
+
+    // The sizes are set together
+    ASSERT((data.sizeComplete == NULL) == (data.size == NULL));
+
+    FUNCTION_TEST_RETURN(
+        UINT,
+        (unsigned int)(data.percentComplete != NULL) | (unsigned int)(data.sizeComplete != NULL) << 1 |
+        (unsigned int)(data.size != NULL) << 2 |
+        (unsigned int)(data.size != NULL && varUInt64(data.sizeComplete) == varUInt64(data.size)) << 3);
+}
+
 /**********************************************************************************************************************************/
 FN_EXTERN void
 cmdLockWrite(const LockWriteParam param)
@@ -153,11 +184,32 @@ cmdLockWrite(const LockWriteParam param)
         FUNCTION_LOG_PARAM(VARIANT, param.size);
     FUNCTION_LOG_END();
 
-    String *const lockFileName = cmdLockFileName(
-        cfgOptionStr(cfgOptStanza), cfgLockType(), cfgOptionGroupIdxToKey(cfgOptGrpRepo, cfgOptionGroupIdxDefault(cfgOptGrpRepo)));
+    MEM_CONTEXT_TEMP_BEGIN()
+    {
+        // Write lock data
+        const String *const lockFileName = cmdLockFileName(
+            cfgOptionStr(cfgOptStanza), cfgLockType(),
+            cfgOptionGroupIdxToKey(cfgOptGrpRepo, cfgOptionGroupIdxDefault(cfgOptGrpRepo)));
 
-    lockWrite(lockFileName, param);
-    strFree(lockFileName);
+        lockWrite(lockFileName, param);
+
+        // Write lock data to remotes that hold the lock
+        if (cfgLockRemoteRequired())
+        {
+            const unsigned int state = cmdLockDataState(param);
+            const TimeMSec timeNow = timeMSec();
+
+            // Write at once when the fields set have changed or the copy is complete. Else limit how often the write happens.
+            if (state != cmdLockLocal.remoteState || timeNow - cmdLockLocal.remoteTime >= CMD_LOCK_REMOTE_WRITE_TIME)
+            {
+                protocolRemoteLockWrite(lockFileName, param);
+
+                cmdLockLocal.remoteState = state;
+                cmdLockLocal.remoteTime = timeNow;
+            }
+        }
+    }
+    MEM_CONTEXT_TEMP_END();
 
     FUNCTION_LOG_RETURN_VOID();
 }
@@ -208,7 +260,7 @@ cmdLockRelease(const LockReleaseParam param)
     if (cmdLockLocal.held)
     {
         result = lockRelease(param);
-        cmdLockLocal.held = false;
+        cmdLockLocal = (struct CmdLockLocal){0};
     }
     // Else error when requested
     else if (!param.returnOnNoLock)

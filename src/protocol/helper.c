@@ -6,6 +6,7 @@ Protocol Helper
 #include <string.h>
 
 #include "command/lock.h"
+#include "command/protocol.h"
 #include "common/crypto/common.h"
 #include "common/debug.h"
 #include "common/exec.h"
@@ -891,6 +892,31 @@ protocolKeepAlive(void)
 
             if (match->type == protocolClientRemote)
                 protocolClientKeepAlive(match->client);
+        }
+    }
+
+    FUNCTION_LOG_RETURN_VOID();
+}
+
+/**********************************************************************************************************************************/
+FN_EXTERN void
+protocolRemoteLockWrite(const String *const lockFileName, const LockWriteParam param)
+{
+    FUNCTION_LOG_BEGIN(logLevelTrace);
+        FUNCTION_LOG_PARAM(STRING, lockFileName);
+        FUNCTION_LOG_PARAM(VARIANT, param.percentComplete);
+        FUNCTION_LOG_PARAM(VARIANT, param.sizeComplete);
+        FUNCTION_LOG_PARAM(VARIANT, param.size);
+    FUNCTION_LOG_END();
+
+    if (protocolHelper.clientList)
+    {
+        for (unsigned int clientIdx = 0; clientIdx < lstSize(protocolHelper.clientList); clientIdx++)
+        {
+            ProtocolHelperClient *const match = lstGet(protocolHelper.clientList, clientIdx);
+
+            if (match->type == protocolClientRemote)
+                cmdLockWriteRemote(match->client, lockFileName, param);
         }
     }
 

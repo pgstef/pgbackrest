@@ -20,7 +20,8 @@ FN_EXTERN StringList *cmdLockList(void);
 
 FN_EXTERN bool cmdLockAcquire(LockAcquireParam param);
 
-// Write data to command lock file
+// Write data to command lock file. The data is also written to remotes that hold the lock, at once when the fields set have changed
+// or the copy is complete and at most every 30 seconds otherwise.
 #define cmdLockWriteP(...)                                                                                                         \
     cmdLockWrite((LockWriteParam){VAR_PARAM_INIT, __VA_ARGS__})
 

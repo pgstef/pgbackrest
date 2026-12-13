@@ -9,6 +9,7 @@ Remote Command
 #include "command/backup/pageChecksum.h"
 #include "command/control/common.h"
 #include "command/lock.h"
+#include "command/protocol.h"
 #include "command/remote/remote.h"
 #include "command/restore/blockChecksum.h"
 #include "common/crypto/cipherBlock.h"
@@ -31,6 +32,7 @@ Command handlers
 static const ProtocolServerHandler commandRemoteHandler[] =
 {
     PROTOCOL_SERVER_HANDLER_DB_LIST
+    PROTOCOL_SERVER_HANDLER_LOCK_LIST
     PROTOCOL_SERVER_HANDLER_OPTION_LIST
     PROTOCOL_SERVER_HANDLER_STORAGE_REMOTE_LIST
 };

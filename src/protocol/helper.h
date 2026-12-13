@@ -16,6 +16,7 @@ typedef enum
 } ProtocolStorageType;
 
 #include "common/io/server.h"
+#include "common/lock.h"
 #include "protocol/server.h"
 
 /***********************************************************************************************************************************
@@ -43,6 +44,9 @@ Functions
 ***********************************************************************************************************************************/
 // Send keepalives to all remotes
 FN_EXTERN void protocolKeepAlive(void);
+
+// Write data to a lock file held by all remotes
+FN_EXTERN void protocolRemoteLockWrite(const String *lockFileName, LockWriteParam param);
 
 // Local protocol client
 FN_EXTERN ProtocolClient *protocolLocalGet(ProtocolStorageType protocolStorageType, unsigned int hostId, unsigned int protocolId);

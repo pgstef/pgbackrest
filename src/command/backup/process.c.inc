@@ -130,6 +130,7 @@ backupJobResult(
             const uint64_t bundleId =
                 varType(protocolParallelJobKey(job)) == varTypeUInt64 ? varUInt64(protocolParallelJobKey(job)) : 0;
             PackRead *const jobResult = protocolParallelJobResult(job);
+            const uint64_t sizeProgressPrior = *sizeProgress;
             unsigned int percentComplete = 0;
 
             while (!pckReadNullP(jobResult))
@@ -320,8 +321,9 @@ backupJobResult(
                 }
             }
 
-            // Update currentPercentComplete and lock file when the change is significant enough
-            if (percentComplete - *currentPercentComplete > 10)
+            // Update currentPercentComplete and lock file when the change is significant enough or the copy is complete. The sizes
+            // are compared since the percentage is rounded to complete before the last files are copied.
+            if (percentComplete - *currentPercentComplete > 10 || (*sizeProgress == sizeTotal && sizeProgressPrior != sizeTotal))
             {
                 *currentPercentComplete = percentComplete;
                 cmdLockWriteP(

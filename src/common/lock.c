@@ -276,9 +276,8 @@ lockAcquire(const String *const lockFileName, const LockAcquireParam param)
             }
             MEM_CONTEXT_OBJ_END();
 
-            // Write lock data unless lock was acquired by matching execId
-            if (fd != LOCK_ON_EXEC_ID)
-                lockWriteP(lockFileName);
+            // Write lock data
+            lockWriteP(lockFileName);
 
             // Success
             result = true;
@@ -394,25 +393,31 @@ lockWrite(const String *const lockFileName, const LockWriteParam param)
         if (lockFile == NULL)
             THROW_FMT(AssertError, "lock file '%s' not found", strZ(lockFileName));
 
-        const String *const lockFilePath = storagePathP(lockLocal.storage, lockFileName);
-
-        if (lockFile->written)
+        // A lock acquired by matching execId is written by the process that holds the actual lock
+        if (lockFile->fd != LOCK_ON_EXEC_ID)
         {
-            // Seek to beginning of lock file
-            THROW_ON_SYS_ERROR_FMT(
-                lseek(lockFile->fd, 0, SEEK_SET) == -1, FileOpenError, STORAGE_ERROR_READ_SEEK, (uint64_t)0, strZ(lockFilePath));
+            const String *const lockFilePath = storagePathP(lockLocal.storage, lockFileName);
 
-            // In case the current write is shorter than before
-            THROW_ON_SYS_ERROR_FMT(ftruncate(lockFile->fd, 0) == -1, FileWriteError, "unable to truncate '%s'", strZ(lockFilePath));
+            if (lockFile->written)
+            {
+                // Seek to beginning of lock file
+                THROW_ON_SYS_ERROR_FMT(
+                    lseek(lockFile->fd, 0, SEEK_SET) == -1, FileOpenError, STORAGE_ERROR_READ_SEEK, (uint64_t)0,
+                    strZ(lockFilePath));
+
+                // In case the current write is shorter than before
+                THROW_ON_SYS_ERROR_FMT(
+                    ftruncate(lockFile->fd, 0) == -1, FileWriteError, "unable to truncate '%s'", strZ(lockFilePath));
+            }
+
+            // Write lock file data
+            IoWrite *const write = ioFdWriteNewOpen(lockFilePath, lockFile->fd, 0);
+
+            ioCopyP(ioBufferReadNewOpen(BUFSTR(jsonWriteResult(json))), write);
+            ioWriteClose(write);
+
+            lockFile->written = true;
         }
-
-        // Write lock file data
-        IoWrite *const write = ioFdWriteNewOpen(lockFilePath, lockFile->fd, 0);
-
-        ioCopyP(ioBufferReadNewOpen(BUFSTR(jsonWriteResult(json))), write);
-        ioWriteClose(write);
-
-        lockFile->written = true;
     }
     MEM_CONTEXT_TEMP_END();
 

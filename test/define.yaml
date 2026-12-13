@@ -481,6 +481,7 @@ unit:
 
     depend:
       - command/lock
+      - command/protocol
       - config/common
       - config/config
       - config/parse
@@ -768,6 +769,7 @@ unit:
 
     coverage:
       - command/lock
+      - command/protocol
 
   # --------------------------------------------------------------------------------------------------------------------------------
   - name: command/control

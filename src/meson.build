@@ -82,6 +82,7 @@ src_pgbackrest = [
     'command/local/local.c',
     'command/lock.c',
     'command/manifest/manifest.c',
+    'command/protocol.c',
     'command/remote/remote.c',
     'command/repo/common.c',
     'command/repo/get.c',

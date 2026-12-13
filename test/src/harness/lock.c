@@ -41,3 +41,16 @@ hrnLockUnInit(void)
 
     FUNCTION_HARNESS_RETURN_VOID();
 }
+
+/**********************************************************************************************************************************/
+FN_EXTERN void
+hrnLockFdClose(const String *const lockFileName)
+{
+    FUNCTION_HARNESS_BEGIN();
+        FUNCTION_HARNESS_PARAM(STRING, lockFileName);
+    FUNCTION_HARNESS_END();
+
+    close(((LockFile *)lstFind(lockLocal.lockList, &lockFileName))->fd);
+
+    FUNCTION_HARNESS_RETURN_VOID();
+}
