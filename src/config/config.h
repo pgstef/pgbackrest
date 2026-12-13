@@ -49,6 +49,7 @@ typedef enum
 {
     lockTypeArchive,
     lockTypeBackup,
+    lockTypeCheck,
     lockTypeRestore,
     lockTypeAll,
     lockTypeNone,

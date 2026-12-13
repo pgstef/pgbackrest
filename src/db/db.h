@@ -106,10 +106,12 @@ typedef struct DbBackupStartResult
 {
     String *lsn;
     String *walSegmentName;
-    String *walSegmentCheck;                                        // Segment used to check archiving, may be NULL
 } DbBackupStartResult;
 
-FN_EXTERN DbBackupStartResult dbBackupStart(Db *this, bool startFast, bool archiveCheck);
+FN_EXTERN DbBackupStartResult dbBackupStart(Db *this, bool startFast, const String *walSegmentCheck);
+
+// Get the current WAL segment. It is used to check archiving when a backup starts.
+FN_EXTERN String *dbWalSegmentCurrent(Db *this);
 
 // Stop backup and return starting lsn, wal segment name, backup label, and tablespace map
 typedef struct DbBackupStopResult

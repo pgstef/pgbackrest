@@ -30,6 +30,7 @@ Backup Command
 #include "config/common.h"
 #include "config/config.h"
 #include "config/parse.h"
+#include "config/protocol.h"
 #include "db/helper.h"
 #include "info/helper.h"
 #include "info/infoArchive.h"
@@ -41,6 +42,43 @@ Backup Command
 #include "protocol/parallel.h"
 #include "storage/helper.h"
 #include "version.h"
+
+/***********************************************************************************************************************************
+Error when archive retention is zero. WAL is only archived to the repository while the backup is running so the backup must check
+that the WAL required to make it consistent was archived.
+***********************************************************************************************************************************/
+static void
+backupArchiveRetentionVerify(const unsigned int pgIdxPrimary)
+{
+    FUNCTION_LOG_BEGIN(logLevelDebug);
+        FUNCTION_LOG_PARAM(UINT, pgIdxPrimary);
+    FUNCTION_LOG_END();
+
+    MEM_CONTEXT_TEMP_BEGIN()
+    {
+        const unsigned int repoIdx = cfgOptionGroupIdxDefault(cfgOptGrpRepo);
+        const char *const optionName = cfgOptionIdxName(cfgOptRepoRetentionArchive, repoIdx);
+        bool retentionZero =
+            cfgOptionIdxTest(cfgOptRepoRetentionArchive, repoIdx) && cfgOptionIdxUInt(cfgOptRepoRetentionArchive, repoIdx) == 0;
+
+        // Get archive retention from the primary host since archive-push runs there and it might be different than the local value
+        if (!retentionZero && !pgIsLocal(pgIdxPrimary))
+        {
+            const Variant *const retention = varLstGet(
+                configOptionRemote(
+                    protocolRemoteGet(protocolStorageTypePg, pgIdxPrimary, true), varLstAdd(varLstNew(), varNewStrZ(optionName))),
+                0);
+
+            retentionZero = retention != NULL && varUInt64Force(retention) == 0;
+        }
+
+        if (retentionZero)
+            THROW_FMT(OptionInvalidError, "option '" CFGOPT_ARCHIVE_CHECK "' must be enabled when option '%s' is 0", optionName);
+    }
+    MEM_CONTEXT_TEMP_END();
+
+    FUNCTION_LOG_RETURN_VOID();
+}
 
 /***********************************************************************************************************************************
 Get the postgres database and storage objects
@@ -177,6 +215,9 @@ backupInit(const InfoBackup *const infoBackup)
         // repaired before more is written into it, and backup is the command that will run against it next.
         checkStanzaInfo(cfgOptionGroupIdxDefault(cfgOptGrpRepo), infoArchivePg(result->archiveInfo), infoBackupPg(infoBackup));
     }
+    // Else archive retention must not be zero
+    else if (cfgOptionBool(cfgOptOnline))
+        backupArchiveRetentionVerify(result->pgIdxPrimary);
 
     FUNCTION_LOG_RETURN(BACKUP_DATA, result);
 }

@@ -94,6 +94,11 @@ testRun(void)
 
         HRN_STORAGE_PUT_EMPTY(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT "/000000010000000100000001.ok");
         TEST_RESULT_BOOL(archiveAsyncStatus(archiveModePush, segment, false, true), true, "ok file");
+        TEST_RESULT_BOOL(archiveAsyncStatusSkip(archiveModePush, segment), false, "segment was not skipped");
+
+        HRN_STORAGE_PUT_Z(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT "/000000010000000100000001.ok", "skip");
+        TEST_RESULT_BOOL(archiveAsyncStatus(archiveModePush, segment, false, true), true, "ok file for skipped segment");
+        TEST_RESULT_BOOL(archiveAsyncStatusSkip(archiveModePush, segment), true, "segment was skipped");
 
         HRN_STORAGE_PUT_Z(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT "/000000010000000100000001.ok", "0\nwarning");
         TEST_RESULT_BOOL(archiveAsyncStatus(archiveModePush, segment, false, true), true, "ok file with warning");
@@ -114,6 +119,7 @@ testRun(void)
         TEST_RESULT_LOG(
             "P00   WARN: WAL segment '000000010000000100000001' was not pushed due to error [25] and was manually skipped: error");
         HRN_STORAGE_REMOVE(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT "/000000010000000100000001.ok", .errorOnMissing = true);
+        TEST_RESULT_BOOL(archiveAsyncStatusSkip(archiveModePush, segment), false, "no ok file");
 
         // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("segment error file - AssertError");
@@ -173,6 +179,13 @@ testRun(void)
         TEST_STORAGE_GET(
             storageTest, "archive/db/in/000000010000000100000001.ok", "0\nWARNING", .remove = true,
             .comment = "check ok warning and remove");
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("archiveAsyncStatusSkipWrite()");
+
+        TEST_RESULT_VOID(archiveAsyncStatusSkipWrite(archiveModeGet, walSegment), "write ok file for skipped segment");
+        TEST_STORAGE_GET(
+            storageTest, "archive/db/in/000000010000000100000001.ok", "skip", .remove = true, .comment = "check skip and remove");
     }
 
     // *****************************************************************************************************************************

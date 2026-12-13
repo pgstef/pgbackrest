@@ -20,8 +20,9 @@ FN_EXTERN StringList *cmdLockList(void);
 
 FN_EXTERN bool cmdLockAcquire(LockAcquireParam param);
 
-// Write data to command lock file. The data is also written to remotes that hold the lock, at once when the fields set have changed
-// or the copy is complete and at most every 30 seconds otherwise.
+// Write data to command lock file. The fields passed are added to the data already written and the data is cleared when no fields
+// are passed. The data is also written to remotes that hold the lock, at once when the fields set have changed or the copy is
+// complete and at most every 30 seconds otherwise.
 #define cmdLockWriteP(...)                                                                                                         \
     cmdLockWrite((LockWriteParam){VAR_PARAM_INIT, __VA_ARGS__})
 
@@ -29,6 +30,9 @@ FN_EXTERN void cmdLockWrite(LockWriteParam param);
 
 // Read a command lock file held by another process to get information about what the process is doing
 FN_EXTERN LockReadResult cmdLockRead(LockType lockType, const String *stanza, unsigned int repoKey);
+
+// Is the command lock held by a process?
+FN_EXTERN bool cmdLockHeld(LockType lockType, const String *stanza, unsigned int repoIdx);
 
 // Is a command lock held by this process's own exec id, i.e. is our own async process running? Async archive-get uses this to
 // decide whether to wait for its own async process or fetch the segment synchronously (when the lock is free or held by a foreign

@@ -122,11 +122,11 @@ archiveAsyncStatus(const ArchiveMode archiveMode, const String *const walSegment
             const String *const content = strNewBuf(
                 storageGetP(storageNewReadP(storageSpool(), strNewFmt("%s/%s", strZ(spoolQueue), strZ(statusFile)))));
 
-            // Get the code and message if the file has content
+            // Get the code and message if the file has content. An ok file for a skipped WAL segment has no code or message.
             int code = 0;
             const String *message = NULL;
 
-            if (strSize(content) != 0)
+            if (strSize(content) != 0 && !strEqZ(content, STATUS_OK_SKIP))
             {
                 // Find the line feed after the error code -- should be the first one
                 const char *const linefeedPtr = strchr(strZ(content), '\n');
@@ -148,7 +148,7 @@ archiveAsyncStatus(const ArchiveMode archiveMode, const String *const walSegment
             if (okFileExists)
             {
                 // If there is content in the status file it is a warning
-                if (strSize(content) != 0 && warnOnOk)
+                if (message != NULL && warnOnOk)
                 {
                     // If error code is not success, then this was a renamed error file
                     if (code != 0)
@@ -203,6 +203,56 @@ archiveAsyncStatusErrorWrite(
                 storageSpoolWrite(),
                 strNewFmt("%s/%s" STATUS_EXT_ERROR, strZ(archiveAsyncSpoolQueue(archiveMode)), strZ(errorFile))),
             BUFSTR(strNewFmt("%d\n%s", code, strZ(message))));
+    }
+    MEM_CONTEXT_TEMP_END();
+
+    FUNCTION_LOG_RETURN_VOID();
+}
+
+/**********************************************************************************************************************************/
+FN_EXTERN bool
+archiveAsyncStatusSkip(const ArchiveMode archiveMode, const String *const walSegment)
+{
+    FUNCTION_LOG_BEGIN(logLevelDebug);
+        FUNCTION_LOG_PARAM(STRING_ID, archiveMode);
+        FUNCTION_LOG_PARAM(STRING, walSegment);
+    FUNCTION_LOG_END();
+
+    ASSERT(walSegment != NULL);
+
+    bool result = false;
+
+    MEM_CONTEXT_TEMP_BEGIN()
+    {
+        const Buffer *const content = storageGetP(
+            storageNewReadP(
+                storageSpool(), strNewFmt("%s/%s" STATUS_EXT_OK, strZ(archiveAsyncSpoolQueue(archiveMode)), strZ(walSegment)),
+                .ignoreMissing = true));
+
+        result = content != NULL && bufEq(content, BUFSTRDEF(STATUS_OK_SKIP));
+    }
+    MEM_CONTEXT_TEMP_END();
+
+    FUNCTION_LOG_RETURN(BOOL, result);
+}
+
+/**********************************************************************************************************************************/
+FN_EXTERN void
+archiveAsyncStatusSkipWrite(const ArchiveMode archiveMode, const String *const walSegment)
+{
+    FUNCTION_LOG_BEGIN(logLevelDebug);
+        FUNCTION_LOG_PARAM(STRING_ID, archiveMode);
+        FUNCTION_LOG_PARAM(STRING, walSegment);
+    FUNCTION_LOG_END();
+
+    ASSERT(walSegment != NULL);
+
+    MEM_CONTEXT_TEMP_BEGIN()
+    {
+        storagePutP(
+            storageNewWriteP(
+                storageSpoolWrite(), strNewFmt("%s/%s" STATUS_EXT_OK, strZ(archiveAsyncSpoolQueue(archiveMode)), strZ(walSegment))),
+            BUFSTRDEF(STATUS_OK_SKIP));
     }
     MEM_CONTEXT_TEMP_END();
 

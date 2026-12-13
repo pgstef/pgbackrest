@@ -124,6 +124,27 @@ testRun(void)
             "local repo1 and repo2 paths are both '/var/lib/pgbackrest' but must be different");
 
         // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("local repo paths are only checked on a repo remote");
+
+        argList = strLstNew();
+        hrnCfgArgRawZ(argList, cfgOptStanza, "test");
+        hrnCfgArgRawZ(argList, cfgOptPgPath, "/pg1");
+        hrnCfgArgKeyRawZ(argList, cfgOptRepoRetentionArchive, 1, "0");
+        hrnCfgArgKeyRawZ(argList, cfgOptRepoRetentionArchive, 2, "0");
+        TEST_ERROR(
+            hrnCfgLoadP(cfgCmdBackup, argList, .role = cfgCmdRoleRemote), OptionInvalidValueError,
+            "local repo1 and repo2 paths are both '/var/lib/pgbackrest' but must be different");
+
+        hrnCfgArgRawZ(argList, cfgOptRemoteType, "repo");
+        TEST_ERROR(
+            hrnCfgLoadP(cfgCmdBackup, argList, .role = cfgCmdRoleRemote), OptionInvalidValueError,
+            "local repo1 and repo2 paths are both '/var/lib/pgbackrest' but must be different");
+
+        strLstRemoveIdx(argList, strLstSize(argList) - 1);
+        hrnCfgArgRawZ(argList, cfgOptRemoteType, "pg");
+        HRN_CFG_LOAD(cfgCmdBackup, argList, .role = cfgCmdRoleRemote);
+
+        // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("local repo paths same but types different");
 
         argList = strLstNew();

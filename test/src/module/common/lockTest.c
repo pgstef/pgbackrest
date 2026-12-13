@@ -52,6 +52,8 @@ testRun(void)
         TEST_RESULT_PTR(lockReadResult.data.percentComplete, NULL, "check percent complete is NULL");
         TEST_RESULT_PTR(lockReadResult.data.sizeComplete, NULL, "check size complete is NULL");
         TEST_RESULT_PTR(lockReadResult.data.size, NULL, "check size is NULL");
+        TEST_RESULT_STR(lockReadResult.data.walStart, NULL, "check wal start is NULL");
+        TEST_RESULT_STR(lockReadResult.data.walStop, NULL, "check wal stop is NULL");
 
         // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("invalidate lock file by truncating");
@@ -72,7 +74,8 @@ testRun(void)
 
         TEST_RESULT_VOID(
             lockWriteP(
-                lockFile1Name, .percentComplete = VARUINT(5555), .sizeComplete = VARUINT64(1754824), .size = VARUINT64(3159000)),
+                lockFile1Name, .percentComplete = VARUINT(5555), .sizeComplete = VARUINT64(1754824), .size = VARUINT64(3159000),
+                .walStart = STRDEF("000000010000000000000002"), .walStop = STRDEF("000000010000000000000003")),
             "write lock data");
 
         // -------------------------------------------------------------------------------------------------------------------------
@@ -83,6 +86,8 @@ testRun(void)
         TEST_RESULT_UINT(varUInt(lockReadResult.data.percentComplete), 5555, "check percent complete");
         TEST_RESULT_UINT(varUInt64(lockReadResult.data.sizeComplete), 1754824, "check size complete");
         TEST_RESULT_UINT(varUInt64(lockReadResult.data.size), 3159000, "check size");
+        TEST_RESULT_STR_Z(lockReadResult.data.walStart, "000000010000000000000002", "check wal start");
+        TEST_RESULT_STR_Z(lockReadResult.data.walStop, "000000010000000000000003", "check wal stop");
 
         // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("permissions error throw regardless of failOnLock");
@@ -169,6 +174,37 @@ testRun(void)
         TEST_RESULT_VOID(lockReleaseP(), "release locks");
         TEST_ERROR(lockReleaseP(), AssertError, "no lock is held by this process");
         TEST_RESULT_VOID(lockReleaseP(.returnOnNoLock = true), "ignore no lock held");
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("shared lock");
+
+        const String *const lockFileSharedName = STRDEF("shared" LOCK_FILE_EXT);
+
+        // Hold an exclusive lock with another file descriptor
+        HRN_STORAGE_PUT_EMPTY(storageTest, strZ(lockFileSharedName));
+
+        const int fd = open(zNewFmt(TEST_PATH "/%s", strZ(lockFileSharedName)), O_RDONLY, 0);
+        TEST_RESULT_INT(flock(fd, LOCK_EX | LOCK_NB), 0, "exclusive lock");
+
+        TEST_ERROR_FMT(
+            lockAcquireP(lockFileSharedName, .shared = true), LockAcquireError,
+            "unable to acquire lock on file '" TEST_PATH "/%s': Resource temporarily unavailable\n"
+            "HINT: is another pgBackRest process running?",
+            strZ(lockFileSharedName));
+
+        // Hold a shared lock with another file descriptor
+        TEST_RESULT_INT(flock(fd, LOCK_SH | LOCK_NB), 0, "shared lock");
+
+        TEST_RESULT_BOOL(lockAcquireP(lockFileSharedName, .shared = true), true, "acquire shared lock");
+        TEST_RESULT_VOID(lockReleaseP(), "release lock");
+        TEST_STORAGE_EXISTS(storageTest, strZ(lockFileSharedName), .comment = "lock file not removed");
+
+        // No other lock
+        close(fd);
+
+        TEST_RESULT_BOOL(lockAcquireP(lockFileSharedName, .shared = true), true, "acquire shared lock");
+        TEST_RESULT_VOID(lockReleaseP(), "release lock");
+        TEST_RESULT_BOOL(storageExistsP(storageTest, lockFileSharedName), false, "lock file removed");
     }
 
     FUNCTION_HARNESS_RETURN_VOID();

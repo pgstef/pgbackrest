@@ -355,13 +355,42 @@ dbBackupStartQuery(const unsigned int pgVersion, const bool startFast)
     FUNCTION_TEST_RETURN(STRING, result);
 }
 
+/**********************************************************************************************************************************/
+FN_EXTERN String *
+dbWalSegmentCurrent(Db *const this)
+{
+    FUNCTION_LOG_BEGIN(logLevelDebug);
+        FUNCTION_LOG_PARAM(DB, this);
+    FUNCTION_LOG_END();
+
+    ASSERT(this != NULL);
+
+    String *result;
+
+    MEM_CONTEXT_TEMP_BEGIN()
+    {
+        PackRead *const read = dbQueryColumn(
+            this, STRDEF("select pg_catalog.pg_walfile_name(pg_catalog.pg_current_wal_insert_lsn())::text"));
+
+        MEM_CONTEXT_PRIOR_BEGIN()
+        {
+            result = pckReadStrP(read);
+        }
+        MEM_CONTEXT_PRIOR_END();
+    }
+    MEM_CONTEXT_TEMP_END();
+
+    FUNCTION_LOG_RETURN(STRING, result);
+}
+
+/**********************************************************************************************************************************/
 FN_EXTERN DbBackupStartResult
-dbBackupStart(Db *const this, const bool startFast, const bool archiveCheck)
+dbBackupStart(Db *const this, const bool startFast, const String *const walSegmentCheck)
 {
     FUNCTION_LOG_BEGIN(logLevelDebug);
         FUNCTION_LOG_PARAM(DB, this);
         FUNCTION_LOG_PARAM(BOOL, startFast);
-        FUNCTION_LOG_PARAM(BOOL, archiveCheck);
+        FUNCTION_LOG_PARAM(STRING, walSegmentCheck);
     FUNCTION_LOG_END();
 
     FUNCTION_AUDIT_STRUCT();
@@ -380,15 +409,6 @@ dbBackupStart(Db *const this, const bool startFast, const bool archiveCheck)
                 CFGOPT_START_FAST " is disabled and " CFGOPT_DB_TIMEOUT " (%" PRIu64 "s) is smaller than the " PG_NAME
                 " checkpoint_timeout (%" PRIu64 "s) - timeout may occur before the backup starts",
                 dbDbTimeout(this) / MSEC_PER_SEC, dbCheckpointTimeout(this) / MSEC_PER_SEC);
-        }
-
-        // If archive check then get the current WAL segment
-        const String *walSegmentCheck = NULL;
-
-        if (archiveCheck)
-        {
-            walSegmentCheck = pckReadStrP(
-                dbQueryColumn(this, STRDEF("select pg_catalog.pg_walfile_name(pg_catalog.pg_current_wal_insert_lsn())::text")));
         }
 
         // Start backup
@@ -411,7 +431,7 @@ dbBackupStart(Db *const this, const bool startFast, const bool archiveCheck)
         // that archiving is functional before starting the backup.
         const String *const walSegmentName = pckReadStrP(read);
 
-        if (archiveCheck && strEq(walSegmentCheck, walSegmentName))
+        if (walSegmentCheck != NULL && strEq(walSegmentCheck, walSegmentName))
             dbWalSwitch(this);
 
         // Check that the WAL timeline matches what is in pg_control
@@ -427,7 +447,6 @@ dbBackupStart(Db *const this, const bool startFast, const bool archiveCheck)
         {
             result.lsn = strDup(lsnStart);
             result.walSegmentName = strDup(walSegmentName);
-            result.walSegmentCheck = strDup(walSegmentCheck);
         }
         MEM_CONTEXT_PRIOR_END();
     }

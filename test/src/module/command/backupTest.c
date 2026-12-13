@@ -1613,6 +1613,82 @@ testRun(void)
             "P00   WARN: checksum-page option set to true but checksums are not enabled on the cluster, resetting to false");
 
         // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("error when archive retention is zero on the primary host");
+
+        // Primary host shim with archive retention in the primary host configuration
+        static const ProtocolServerHandler testRemoteHandlerList[] = {PROTOCOL_SERVER_HANDLER_OPTION_LIST};
+        hrnProtocolRemoteShimInstall(LSTDEF(testRemoteHandlerList));
+
+        HRN_STORAGE_PUT_Z(
+            storageTest, "pg-host.conf",
+            "[global]\n"
+            "repo1-retention-archive=0\n"
+            "repo2-retention-archive=1\n");
+
+        for (unsigned int repoKey = 1; repoKey <= 3; repoKey++)
+        {
+            argList = strLstNew();
+            hrnCfgArgRawZ(argList, cfgOptStanza, "test1");
+            hrnCfgArgRawFmt(argList, cfgOptRepo, "%u", repoKey);
+            hrnCfgArgKeyRawZ(argList, cfgOptRepoPath, 1, TEST_PATH "/repo");
+            hrnCfgArgKeyRawZ(argList, cfgOptRepoPath, 2, TEST_PATH "/repo2");
+            hrnCfgArgKeyRawZ(argList, cfgOptRepoPath, 3, TEST_PATH "/repo3");
+            hrnCfgArgKeyRawZ(argList, cfgOptRepoRetentionFull, 1, "1");
+            hrnCfgArgKeyRawZ(argList, cfgOptRepoRetentionFull, 2, "1");
+            hrnCfgArgKeyRawZ(argList, cfgOptRepoRetentionFull, 3, "1");
+            hrnCfgArgRawZ(argList, cfgOptPgPath, TEST_PATH "/pg1");
+            hrnCfgArgRawZ(argList, cfgOptPgHost, "localhost");
+            hrnCfgArgRawZ(argList, cfgOptPgHostUser, TEST_USER);
+            hrnCfgArgRawZ(argList, cfgOptPgHostConfig, TEST_PATH "/pg-host.conf");
+            HRN_CFG_LOAD(cfgCmdBackup, argList);
+
+            if (repoKey == 1)
+            {
+                TEST_ERROR(
+                    backupArchiveRetentionVerify(0), OptionInvalidError,
+                    "option 'archive-check' must be enabled when option 'repo1-retention-archive' is 0");
+            }
+            else
+                TEST_RESULT_VOID(backupArchiveRetentionVerify(0), "archive retention set or repo not configured on primary host");
+        }
+
+        protocolFree();
+        hrnProtocolRemoteShimUninstall();
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("archive retention is not zero");
+
+        argList = strLstNew();
+        hrnCfgArgRawZ(argList, cfgOptStanza, "test1");
+        hrnCfgArgRawZ(argList, cfgOptRepoPath, TEST_PATH "/repo");
+        hrnCfgArgRawZ(argList, cfgOptPgPath, TEST_PATH "/pg1");
+        hrnCfgArgRawZ(argList, cfgOptRepoRetentionFullType, "time");
+        hrnCfgArgRawZ(argList, cfgOptRepoRetentionFull, "1");
+        HRN_CFG_LOAD(cfgCmdBackup, argList);
+
+        TEST_RESULT_VOID(backupArchiveRetentionVerify(0), "archive retention not set");
+
+        hrnCfgArgRawZ(argList, cfgOptRepoRetentionArchive, "1");
+        HRN_CFG_LOAD(cfgCmdBackup, argList);
+
+        TEST_RESULT_VOID(backupArchiveRetentionVerify(0), "archive retention set");
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("error when archive retention is zero");
+
+        argList = strLstNew();
+        hrnCfgArgRawZ(argList, cfgOptStanza, "test1");
+        hrnCfgArgRawZ(argList, cfgOptRepoPath, TEST_PATH "/repo");
+        hrnCfgArgRawZ(argList, cfgOptPgPath, TEST_PATH "/pg1");
+        hrnCfgArgRawZ(argList, cfgOptRepoRetentionFull, "1");
+        hrnCfgArgRawZ(argList, cfgOptRepoRetentionArchive, "0");
+        HRN_CFG_LOAD(cfgCmdBackup, argList);
+
+        TEST_ERROR(
+            backupArchiveRetentionVerify(0), OptionInvalidError,
+            "option 'archive-check' must be enabled when option 'repo1-retention-archive' is 0");
+
+        // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("ok if cluster checksums are enabled and checksum-page is any value");
 
         // Create pg_control with page checksums

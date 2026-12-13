@@ -89,6 +89,7 @@ static struct HrnHostLocal
     bool bundle;                                                    // Bundling enabled?
     bool blockIncr;                                                 // Block incremental enabled?
     bool archiveAsync;                                              // Async archiving enabled?
+    bool archiveRetentionZero;                                      // Zero archive retention on repo1?
     bool nonVersionSpecific;                                        // Run non version-specific tests?
     bool versioning;                                                // Is versioning enabled in the repo storage?
 
@@ -296,7 +297,12 @@ hrnHostExecBr(HrnHost *const this, const char *const command, const HrnHostExecB
         // Set unique spool path
         if (strcmp(command, CFGCMD_RESTORE) == 0 && hrnHostLocal.archiveAsync)
         {
-            this->pub.spoolPath = strNewFmt("%s/spool/%04u", strZ(hrnHostDataPath(this)), hrnHostLocal.restoreTotal++);
+            MEM_CONTEXT_OBJ_BEGIN(this)
+            {
+                this->pub.spoolPath = strNewFmt("%s/spool/%04u", strZ(hrnHostDataPath(this)), hrnHostLocal.restoreTotal++);
+            }
+            MEM_CONTEXT_OBJ_END();
+
             hrnHostConfigUpdateP();
         }
 
@@ -652,6 +658,10 @@ hrnHostConfig(HrnHost *const this)
         strCatZ(config, "protocol-timeout=60\n");
         strCatZ(config, "db-timeout=45\n");
         strCatZ(config, "start-fast=y\n");
+
+        // Zero archive retention must be set on all hosts
+        if (hrnHostLocal.archiveRetentionZero)
+            strCatZ(config, "repo1-retention-archive=0\n");
 
         // Increase process-max for non-posix storage since there will be more latency
         if (hrnHostLocal.storage == STORAGE_POSIX_TYPE)
@@ -1111,6 +1121,9 @@ hrnHostConfigUpdate(const HrnHostConfigUpdateParam param)
     // Update config
     if (param.archiveAsync != NULL)
         hrnHostLocal.archiveAsync = varBool(param.archiveAsync);
+
+    if (param.archiveRetentionZero != NULL)
+        hrnHostLocal.archiveRetentionZero = varBool(param.archiveRetentionZero);
 
     if (param.cipherSpec != NULL)
     {

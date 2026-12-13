@@ -907,6 +907,8 @@ protocolRemoteLockWrite(const String *const lockFileName, const LockWriteParam p
         FUNCTION_LOG_PARAM(VARIANT, param.percentComplete);
         FUNCTION_LOG_PARAM(VARIANT, param.sizeComplete);
         FUNCTION_LOG_PARAM(VARIANT, param.size);
+        FUNCTION_LOG_PARAM(STRING, param.walStart);
+        FUNCTION_LOG_PARAM(STRING, param.walStop);
     FUNCTION_LOG_END();
 
     if (protocolHelper.clientList)

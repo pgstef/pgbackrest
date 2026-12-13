@@ -619,7 +619,8 @@ static const ParseRuleCommand parseRuleCommand[CFG_COMMAND_TOTAL] =
     PARSE_RULE_COMMAND                                                                                                  // cmd/check
     (                                                                                                                   // cmd/check
         PARSE_RULE_COMMAND_NAME("check"),                                                                               // cmd/check
-        PARSE_RULE_COMMAND_LOCK_TYPE(None),                                                                             // cmd/check
+        PARSE_RULE_COMMAND_LOCK_REMOTE_REQUIRED(true),                                                                  // cmd/check
+        PARSE_RULE_COMMAND_LOCK_TYPE(Check),                                                                            // cmd/check
         PARSE_RULE_COMMAND_LOG_LEVEL_DEFAULT(Info),                                                                     // cmd/check
                                                                                                                         // cmd/check
         PARSE_RULE_COMMAND_ROLE_VALID_LIST                                                                              // cmd/check
@@ -2375,6 +2376,7 @@ static const ParseRuleOption parseRuleOption[CFG_OPTION_TOTAL] =
             PARSE_RULE_OPTION_COMMAND(Annotate)                                                                          // opt/lock
             PARSE_RULE_OPTION_COMMAND(ArchivePush)                                                                       // opt/lock
             PARSE_RULE_OPTION_COMMAND(Backup)                                                                            // opt/lock
+            PARSE_RULE_OPTION_COMMAND(Check)                                                                             // opt/lock
             PARSE_RULE_OPTION_COMMAND(Expire)                                                                            // opt/lock
             PARSE_RULE_OPTION_COMMAND(StanzaCreate)                                                                      // opt/lock
             PARSE_RULE_OPTION_COMMAND(StanzaDelete)                                                                      // opt/lock
@@ -2397,6 +2399,7 @@ static const ParseRuleOption parseRuleOption[CFG_OPTION_TOTAL] =
             PARSE_RULE_OPTION_COMMAND(ArchiveGet)                                                                   // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(ArchivePush)                                                                  // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(Backup)                                                                       // opt/lock-path
+            PARSE_RULE_OPTION_COMMAND(Check)                                                                        // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(Expire)                                                                       // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(Info)                                                                         // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(Restore)                                                                      // opt/lock-path
@@ -2424,6 +2427,7 @@ static const ParseRuleOption parseRuleOption[CFG_OPTION_TOTAL] =
             PARSE_RULE_OPTION_COMMAND(ArchiveGet)                                                                   // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(ArchivePush)                                                                  // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(Backup)                                                                       // opt/lock-path
+            PARSE_RULE_OPTION_COMMAND(Check)                                                                        // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(Expire)                                                                       // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(Info)                                                                         // opt/lock-path
             PARSE_RULE_OPTION_COMMAND(Restore)                                                                      // opt/lock-path
@@ -5245,6 +5249,19 @@ static const ParseRuleOption parseRuleOption[CFG_OPTION_TOTAL] =
                                                                                                        // opt/repo-retention-archive
         PARSE_RULE_OPTION_COMMAND_ROLE_MAIN_VALID_LIST                                                 // opt/repo-retention-archive
         (                                                                                              // opt/repo-retention-archive
+            PARSE_RULE_OPTION_COMMAND(ArchivePush)                                                     // opt/repo-retention-archive
+            PARSE_RULE_OPTION_COMMAND(Backup)                                                          // opt/repo-retention-archive
+            PARSE_RULE_OPTION_COMMAND(Expire)                                                          // opt/repo-retention-archive
+        ),                                                                                             // opt/repo-retention-archive
+                                                                                                       // opt/repo-retention-archive
+        PARSE_RULE_OPTION_COMMAND_ROLE_ASYNC_VALID_LIST                                                // opt/repo-retention-archive
+        (                                                                                              // opt/repo-retention-archive
+            PARSE_RULE_OPTION_COMMAND(ArchivePush)                                                     // opt/repo-retention-archive
+        ),                                                                                             // opt/repo-retention-archive
+                                                                                                       // opt/repo-retention-archive
+        PARSE_RULE_OPTION_COMMAND_ROLE_REMOTE_VALID_LIST                                               // opt/repo-retention-archive
+        (                                                                                              // opt/repo-retention-archive
+            PARSE_RULE_OPTION_COMMAND(ArchivePush)                                                     // opt/repo-retention-archive
             PARSE_RULE_OPTION_COMMAND(Backup)                                                          // opt/repo-retention-archive
             PARSE_RULE_OPTION_COMMAND(Expire)                                                          // opt/repo-retention-archive
         ),                                                                                             // opt/repo-retention-archive
@@ -5255,7 +5272,7 @@ static const ParseRuleOption parseRuleOption[CFG_OPTION_TOTAL] =
             (                                                                                          // opt/repo-retention-archive
                 PARSE_RULE_OPTIONAL_ALLOW_RANGE                                                        // opt/repo-retention-archive
                 (                                                                                      // opt/repo-retention-archive
-                    PARSE_RULE_VAL_INT(1),                                                             // opt/repo-retention-archive
+                    PARSE_RULE_VAL_INT(0),                                                             // opt/repo-retention-archive
                     PARSE_RULE_VAL_INT(9999999),                                                       // opt/repo-retention-archive
                 ),                                                                                     // opt/repo-retention-archive
             ),                                                                                         // opt/repo-retention-archive

@@ -1957,6 +1957,94 @@ testRun(void)
                 "same result as without archive-expire-before: WAL before backup start (000000010000000000000006) removed");
         TEST_RESULT_LOG(
             "P00   INFO: repo1: 9.4-1 remove archive, start = 000000010000000000000001, stop = 000000010000000000000005");
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("zero archive retention");
+
+        HRN_INFO_PUT(
+            storageRepoWrite(), INFO_BACKUP_PATH_FILE,
+            "[backup:current]\n"
+            "20181119-152800F={"
+            "\"backrest-format\":5,\"backrest-version\":\"2.08dev\","
+            "\"backup-archive-start\":\"000000010000000100000006\",\"backup-archive-stop\":\"000000010000000100000006\","
+            "\"backup-info-repo-size\":2369186,\"backup-info-repo-size-delta\":2369186,"
+            "\"backup-info-size\":20162900,\"backup-info-size-delta\":20162900,"
+            "\"backup-timestamp-start\":1542640898,\"backup-timestamp-stop\":1542640911,\"backup-type\":\"full\","
+            "\"db-id\":1,\"option-archive-check\":true,\"option-archive-copy\":false,\"option-backup-standby\":false,"
+            "\"option-checksum-page\":true,\"option-compress\":true,\"option-hardlink\":false,\"option-online\":true}\n"
+            "\n"
+            "[db]\n"
+            "db-catalog-version=201707211\n"
+            "db-control-version=1002\n"
+            "db-id=2\n"
+            "db-system-id=6626363367545678089\n"
+            "db-version=\"10\"\n"
+            "\n"
+            "[db:history]\n"
+            "1={\"db-catalog-version\":201409291,\"db-control-version\":942,\"db-system-id\":6625592122879095702"
+            ",\"db-version\":\"9.4\"}\n"
+            "2={\"db-catalog-version\":201707211,\"db-control-version\":1002,\"db-system-id\":6626363367545678089"
+            ",\"db-version\":\"10\"}\n");
+
+        TEST_ASSIGN(
+            infoBackup, infoBackupLoadFile(storageRepo(), INFO_BACKUP_PATH_FILE_STR, cipherSpecNewNone()),
+            "get backup.info");
+
+        HRN_STORAGE_PATH_REMOVE(storageRepoWrite(), STORAGE_REPO_ARCHIVE "/9.4-1/0000000100000000", .recurse = true);
+        archiveGenerate(storageRepoWrite(), STORAGE_REPO_ARCHIVE, 255, 255, "9.4-1", "0000000100000000");
+        archiveGenerate(storageRepoWrite(), STORAGE_REPO_ARCHIVE, 5, 8, "9.4-1", "0000000100000001");
+        archiveGenerate(storageRepoWrite(), STORAGE_REPO_ARCHIVE, 1, 1, "9.4-1", "0000000100000002");
+
+        // WAL from the requested segment is kept
+        argList = strLstDup(argListAvoidWarn);
+        hrnCfgArgRawZ(argList, cfgOptRepoRetentionArchive, "0");
+        hrnCfgArgRawZ(argList, cfgOptArchiveExpireBefore, "000000010000000100000008");
+        HRN_CFG_LOAD(cfgCmdExpire, argList);
+
+        TEST_RESULT_VOID(removeExpiredArchive(infoBackup, false, strLstNew(), 0), "archive-expire-before");
+
+        TEST_STORAGE_LIST(
+            storageRepo(), STORAGE_REPO_ARCHIVE "/9.4-1",
+            "0000000100000001/\n"
+            "0000000100000001/000000010000000100000006-9baedd24b61aa15305732ac678c4e2c102435a09\n"
+            "0000000100000001/000000010000000100000008-9baedd24b61aa15305732ac678c4e2c102435a09\n"
+            "0000000100000002/\n"
+            "0000000100000002/000000010000000200000001-9baedd24b61aa15305732ac678c4e2c102435a09\n",
+            .comment = "only WAL required by the backup and from the requested segment remains");
+        TEST_RESULT_LOG(
+            "P00   INFO: repo1: 9.4-1 remove archive, start = 0000000100000000, stop = 000000010000000100000005\n"
+            "P00   INFO: repo1: 9.4-1 remove archive, start = 000000010000000100000007, stop = 000000010000000100000007");
+
+        // WAL after the backup is kept while a check is running
+        argList = strLstDup(argListAvoidWarn);
+        hrnCfgArgRawZ(argList, cfgOptRepoRetentionArchive, "0");
+        HRN_CFG_LOAD(cfgCmdExpire, argList);
+
+        TEST_RESULT_BOOL(lockAcquireP(STRDEF("db-check-1.lock"), .shared = true), true, "acquire check lock");
+        TEST_RESULT_VOID(removeExpiredArchive(infoBackup, false, strLstNew(), 0), "check is running");
+        TEST_RESULT_VOID(lockReleaseP(), "release check lock");
+
+        TEST_STORAGE_LIST(
+            storageRepo(), STORAGE_REPO_ARCHIVE "/9.4-1",
+            "0000000100000001/\n"
+            "0000000100000001/000000010000000100000006-9baedd24b61aa15305732ac678c4e2c102435a09\n"
+            "0000000100000001/000000010000000100000008-9baedd24b61aa15305732ac678c4e2c102435a09\n"
+            "0000000100000002/\n"
+            "0000000100000002/000000010000000200000001-9baedd24b61aa15305732ac678c4e2c102435a09\n",
+            .comment = "no WAL removed");
+        TEST_RESULT_LOG("P00   INFO: repo1: 9.4-1 no archive to remove");
+
+        // WAL after the backup is removed
+        TEST_RESULT_VOID(removeExpiredArchive(infoBackup, false, strLstNew(), 0), "no check is running");
+
+        TEST_STORAGE_LIST(
+            storageRepo(), STORAGE_REPO_ARCHIVE "/9.4-1",
+            "0000000100000001/\n"
+            "0000000100000001/000000010000000100000006-9baedd24b61aa15305732ac678c4e2c102435a09\n"
+            "0000000100000002/\n",
+            .comment = "only WAL required by the backup remains");
+        TEST_RESULT_LOG(
+            "P00   INFO: repo1: 9.4-1 remove archive, start = 000000010000000100000008, stop = 000000010000000200000001");
     }
 
     // *****************************************************************************************************************************

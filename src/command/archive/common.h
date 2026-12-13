@@ -32,6 +32,9 @@ Status file extension constants
 #define STATUS_EXT_OK                                               ".ok"
 #define STATUS_EXT_OK_SIZE                                          (sizeof(STATUS_EXT_OK) - 1)
 
+// Content of the ok status file for a WAL segment that was skipped
+#define STATUS_OK_SKIP                                              "skip"
+
 /***********************************************************************************************************************************
 WAL segment constants
 ***********************************************************************************************************************************/
@@ -72,6 +75,12 @@ FN_EXTERN void archiveAsyncErrorClear(ArchiveMode archiveMode, const String *arc
 // Check for ok/error status files in the spool in/out directory. throwOnError determines whether an error will be thrown when an
 // error file is found. warnOnOk determines whether a warning will be output when found in an ok file.
 FN_EXTERN bool archiveAsyncStatus(ArchiveMode archiveMode, const String *walSegment, bool throwOnError, bool warnOnOk);
+
+// Was the WAL segment skipped by the async process? This is only valid after archiveAsyncStatus() has returned true.
+FN_EXTERN bool archiveAsyncStatusSkip(ArchiveMode archiveMode, const String *walSegment);
+
+// Write an ok status file for a WAL segment that was skipped
+FN_EXTERN void archiveAsyncStatusSkipWrite(ArchiveMode archiveMode, const String *walSegment);
 
 // Write an ok status file
 FN_EXTERN void archiveAsyncStatusOkWrite(ArchiveMode archiveMode, const String *walSegment, const String *warning);

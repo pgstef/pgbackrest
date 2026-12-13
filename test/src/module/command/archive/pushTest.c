@@ -141,7 +141,7 @@ testRun(void)
             "1={\"db-id\":5555555555555555555,\"db-version\":\"15\"}\n");
 
         TEST_ERROR(
-            archivePushCheck(true), RepoInvalidError,
+            archivePushCheck(true, true, NULL), RepoInvalidError,
             "unable to find a valid repository:\n"
             "repo1: [ArchiveMismatchError] PostgreSQL version 10, system-id " HRN_PG_SYSTEMID_10_Z " do not match repo1 stanza"
             " version 15, system-id 5555555555555555555\n"
@@ -160,7 +160,7 @@ testRun(void)
             "1={\"db-id\":5555555555555555555,\"db-version\":\"10\"}\n");
 
         TEST_ERROR(
-            archivePushCheck(true), RepoInvalidError,
+            archivePushCheck(true, true, NULL), RepoInvalidError,
             "unable to find a valid repository:\n"
             "repo1: [ArchiveMismatchError] PostgreSQL version 10, system-id " HRN_PG_SYSTEMID_10_Z " do not match repo1 stanza"
             " version 10, system-id 5555555555555555555\n"
@@ -179,7 +179,7 @@ testRun(void)
             "1={\"db-id\":" HRN_PG_SYSTEMID_10_Z ",\"db-version\":\"10\"}\n");
 
         ArchivePushCheckResult result = {0};
-        TEST_ASSIGN(result, archivePushCheck(true), "get archive check result");
+        TEST_ASSIGN(result, archivePushCheck(true, true, NULL), "get archive check result");
 
         TEST_RESULT_UINT(result.pgVersion, PG_VERSION_10, "check pg version");
         TEST_RESULT_UINT(result.pgSystemId, HRN_PG_SYSTEMID_10, "check pg system id");
@@ -217,7 +217,7 @@ testRun(void)
             "[db:history]\n"
             "1={\"db-id\":5555555555555555555,\"db-version\":\"15\"}\n");
 
-        TEST_ASSIGN(result, archivePushCheck(false), "get archive check result");
+        TEST_ASSIGN(result, archivePushCheck(false, true, NULL), "get archive check result");
 
         TEST_RESULT_UINT(result.pgVersion, PG_VERSION_10, "check pg version");
         TEST_RESULT_UINT(result.pgSystemId, HRN_PG_SYSTEMID_10, "check pg system id");
@@ -247,7 +247,7 @@ testRun(void)
             "1={\"db-id\":5555555555555555555,\"db-version\":\"16\"}\n"
             "2={\"db-id\":" HRN_PG_SYSTEMID_10_Z ",\"db-version\":\"10\"}\n");
 
-        TEST_ASSIGN(result, archivePushCheck(false), "get archive check result");
+        TEST_ASSIGN(result, archivePushCheck(false, true, NULL), "get archive check result");
 
         TEST_RESULT_UINT(result.pgVersion, PG_VERSION_10, "check pg version");
         TEST_RESULT_UINT(result.pgSystemId, HRN_PG_SYSTEMID_10, "check pg system id");
@@ -536,6 +536,7 @@ testRun(void)
         hrnCfgArgKeyRawStrId(argListTemp, cfgOptRepoCipherType, 2, cipherTypeAes256Cbc);
         hrnCfgEnvKeyRawZ(cfgOptRepoCipherPass, 2, "badpassphrase");
         hrnCfgArgKeyRawZ(argListTemp, cfgOptRepoPath, 3, TEST_PATH "/repo3");
+        hrnCfgArgKeyRawZ(argListTemp, cfgOptRepoRetentionArchive, 3, "1");
         hrnCfgArgRawNegate(argListTemp, cfgOptCompress);
         strLstAddZ(argListTemp, "pg_wal/000000010000000100000002");
         HRN_CFG_LOAD(cfgCmdArchivePush, argListTemp);
@@ -699,6 +700,73 @@ testRun(void)
             .remove = true);
 
         HRN_STORAGE_MODE(storageTest, "repo2/archive/test/11-1");
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("zero archive retention");
+
+        argListTemp = strLstNew();
+        hrnCfgArgRawZ(argListTemp, cfgOptStanza, "test");
+        hrnCfgArgKeyRawZ(argListTemp, cfgOptPgPath, 1, TEST_PATH "/pg");
+        hrnCfgArgKeyRawZ(argListTemp, cfgOptRepoPath, 3, TEST_PATH "/repo3");
+        hrnCfgArgKeyRawZ(argListTemp, cfgOptRepoRetentionArchive, 3, "0");
+        hrnCfgArgRawNegate(argListTemp, cfgOptCompress);
+        strLstAddZ(argListTemp, "pg_wal/000000010000000100000002");
+        HRN_CFG_LOAD(cfgCmdArchivePush, argListTemp);
+
+        const char *const walFileRepo3 = zNewFmt(
+            "repo3/archive/test/11-1/0000000100000001/000000010000000100000002-%s", walBuffer2Sha1);
+
+        TEST_RESULT_VOID(cmdArchivePush(), "no check or backup is running");
+        TEST_RESULT_LOG("P00   INFO: skipped WAL file '000000010000000100000002': no repository requires archive");
+
+        // A check is running
+        TEST_RESULT_BOOL(lockAcquireP(STRDEF("test-check-3.lock"), .shared = true), true, "acquire check lock");
+
+        TEST_RESULT_VOID(cmdArchivePush(), "check is running");
+        TEST_RESULT_LOG("P00   INFO: pushed WAL file '000000010000000100000002' to the archive");
+        TEST_STORAGE_EXISTS(storageTest, walFileRepo3, .remove = true);
+
+        TEST_RESULT_VOID(lockReleaseP(), "release check lock");
+
+        // A backup is running
+        const String *const lockFileBackup = STRDEF("test-backup-3.lock");
+        TEST_RESULT_BOOL(lockAcquireP(lockFileBackup), true, "acquire backup lock");
+
+        TEST_RESULT_VOID(cmdArchivePush(), "backup has not written the WAL range");
+        TEST_RESULT_LOG("P00   INFO: skipped WAL file '000000010000000100000002': no repository requires archive");
+
+        TEST_RESULT_VOID(lockWriteP(lockFileBackup, .walStart = STRDEF("000000010000000100000003")), "write wal start");
+        TEST_RESULT_VOID(cmdArchivePush(), "WAL segment before the WAL range");
+        TEST_RESULT_LOG("P00   INFO: skipped WAL file '000000010000000100000002': no repository requires archive");
+
+        TEST_RESULT_VOID(lockWriteP(lockFileBackup, .walStart = STRDEF("000000010000000100000002")), "write wal start");
+        TEST_RESULT_VOID(cmdArchivePush(), "WAL segment in the WAL range with no stop");
+        TEST_RESULT_LOG("P00   INFO: pushed WAL file '000000010000000100000002' to the archive");
+        TEST_STORAGE_EXISTS(storageTest, walFileRepo3, .remove = true);
+
+        TEST_RESULT_VOID(
+            lockWriteP(
+                lockFileBackup, .walStart = STRDEF("000000010000000100000001"), .walStop = STRDEF("000000010000000100000001")),
+            "write wal start and stop");
+        TEST_RESULT_VOID(cmdArchivePush(), "WAL segment after the WAL range");
+        TEST_RESULT_LOG("P00   INFO: skipped WAL file '000000010000000100000002': no repository requires archive");
+
+        TEST_RESULT_VOID(
+            lockWriteP(
+                lockFileBackup, .walStart = STRDEF("000000010000000100000001"), .walStop = STRDEF("000000010000000100000002")),
+            "write wal start and stop");
+        TEST_RESULT_VOID(cmdArchivePush(), "WAL segment in the WAL range");
+        TEST_RESULT_LOG("P00   INFO: pushed WAL file '000000010000000100000002' to the archive");
+        TEST_STORAGE_EXISTS(storageTest, walFileRepo3, .remove = true);
+
+        // Lock data cannot be read while the backup writes it
+        HRN_SYSTEM("echo '' > " HRN_PATH "/lock/test-backup-3.lock");
+
+        TEST_RESULT_VOID(cmdArchivePush(), "lock data is invalid");
+        TEST_RESULT_LOG("P00   INFO: pushed WAL file '000000010000000100000002' to the archive");
+        TEST_STORAGE_EXISTS(storageTest, walFileRepo3, .remove = true);
+
+        TEST_RESULT_VOID(lockReleaseP(), "release backup lock");
     }
 
     // *****************************************************************************************************************************
@@ -1565,6 +1633,97 @@ testRun(void)
 
         // Restore the repo mode so later tests can write
         HRN_STORAGE_MODE(storageTest, "repo/archive/test/18-1/0000000100000001");
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("zero archive retention");
+
+        HRN_STORAGE_PATH_REMOVE(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT, .recurse = true);
+        HRN_STORAGE_PATH_CREATE(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT);
+        HRN_STORAGE_PATH_REMOVE(storagePgWrite(), "pg_wal/archive_status", .recurse = true);
+        HRN_STORAGE_PATH_REMOVE(storageTest, "repo3/archive/test/18-1", .recurse = true);
+
+        HRN_STORAGE_PUT_EMPTY(storagePgWrite(), "pg_wal/archive_status/000000010000000100000004.ready");
+        HRN_STORAGE_PUT_EMPTY(storagePgWrite(), "pg_wal/archive_status/000000010000000100000005.ready");
+
+        argList = strLstNew();
+        hrnCfgArgRawZ(argList, cfgOptSpoolPath, TEST_PATH "/spool");
+        hrnCfgArgRawZ(argList, cfgOptStanza, "test");
+        hrnCfgArgRawBool(argList, cfgOptArchiveAsync, true);
+        hrnCfgArgRawZ(argList, cfgOptPgPath, TEST_PATH "/pg");
+        hrnCfgArgKeyRawZ(argList, cfgOptRepoPath, 3, TEST_PATH "/repo3");
+        hrnCfgArgKeyRawZ(argList, cfgOptRepoRetentionArchive, 3, "0");
+        hrnCfgArgRawZ(argList, cfgOptCompressType, "none");
+
+        argListTemp = strLstDup(argList);
+        strLstAddZ(argListTemp, TEST_PATH "/pg/pg_wal");
+        HRN_CFG_LOAD(cfgCmdArchivePush, argListTemp, .role = cfgCmdRoleAsync);
+
+        // Free the local processes so they are started with the new repo configuration
+        protocolFree();
+
+        TEST_RESULT_VOID(cmdArchivePushAsync(), "no check or backup is running");
+        TEST_RESULT_LOG(
+            "P00   INFO: push 2 WAL file(s) to archive: 000000010000000100000004...000000010000000100000005\n"
+            "P00 DETAIL: skip repo3: option 'repo3-retention-archive' is 0 and no backup or check requires archive\n"
+            "P00 DETAIL: skipped WAL file '000000010000000100000004': no repository requires archive\n"
+            "P00 DETAIL: skipped WAL file '000000010000000100000005': no repository requires archive");
+
+        TEST_STORAGE_LIST(
+            storageSpool(), STORAGE_SPOOL_ARCHIVE_OUT, "000000010000000100000004.ok\n000000010000000100000005.ok\n",
+            .comment = "check status files");
+
+        // The skip is logged by the foreground process
+        argListTemp = strLstDup(argList);
+        strLstAddZ(argListTemp, TEST_PATH "/pg/pg_wal/000000010000000100000004");
+        HRN_CFG_LOAD(cfgCmdArchivePush, argListTemp);
+
+        TEST_RESULT_VOID(cmdArchivePush(), "skip is logged");
+        TEST_RESULT_LOG("P00   INFO: skipped WAL file '000000010000000100000004': no repository requires archive");
+
+        // A backup is running and requires WAL 5
+        HRN_STORAGE_PATH_REMOVE(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT, .recurse = true);
+        HRN_STORAGE_PATH_CREATE(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT);
+
+        argListTemp = strLstDup(argList);
+        strLstAddZ(argListTemp, TEST_PATH "/pg/pg_wal");
+        HRN_CFG_LOAD(cfgCmdArchivePush, argListTemp, .role = cfgCmdRoleAsync);
+
+        const String *const lockFileBackup = STRDEF("test-backup-3.lock");
+        TEST_RESULT_BOOL(lockAcquireP(lockFileBackup), true, "acquire backup lock");
+        TEST_RESULT_VOID(
+            lockWriteP(
+                lockFileBackup, .walStart = STRDEF("000000010000000100000005"), .walStop = STRDEF("000000010000000100000005")),
+            "write wal start and stop");
+
+        TEST_RESULT_VOID(cmdArchivePushAsync(), "backup is running");
+        TEST_RESULT_LOG(
+            "P00   INFO: push 2 WAL file(s) to archive: 000000010000000100000004...000000010000000100000005\n"
+            "P00 DETAIL: skipped WAL file '000000010000000100000004': no repository requires archive\n"
+            "P01 DETAIL: pushed WAL file '000000010000000100000005' to the archive");
+
+        TEST_STORAGE_LIST(
+            storageTest, "repo3/archive/test/18-1/0000000100000001",
+            zNewFmt("000000010000000100000005-%s\n", walBufferBatchSha1), .comment = "check repo3 for WAL file");
+
+        TEST_RESULT_VOID(lockReleaseP(), "release backup lock");
+
+        // A timeline history file is pushed when no check or backup is running
+        HRN_STORAGE_PATH_REMOVE(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT, .recurse = true);
+        HRN_STORAGE_PATH_CREATE(storageSpoolWrite(), STORAGE_SPOOL_ARCHIVE_OUT);
+        HRN_STORAGE_PUT_Z(storagePgWrite(), "pg_wal/00000002.history", "HISTORY");
+        HRN_STORAGE_PUT_EMPTY(storagePgWrite(), "pg_wal/archive_status/00000002.history.ready");
+
+        TEST_RESULT_VOID(cmdArchivePushAsync(), "timeline history file");
+        TEST_RESULT_LOG(
+            "P00   INFO: push 3 WAL file(s) to archive: 00000002.history...000000010000000100000005\n"
+            "P00 DETAIL: skipped WAL file '000000010000000100000004': no repository requires archive\n"
+            "P00 DETAIL: skipped WAL file '000000010000000100000005': no repository requires archive\n"
+            "P01 DETAIL: pushed WAL file '00000002.history' to the archive");
+
+        TEST_STORAGE_LIST(
+            storageTest, "repo3/archive/test/18-1",
+            zNewFmt("0000000100000001/\n0000000100000001/000000010000000100000005-%s\n00000002.history\n", walBufferBatchSha1),
+            .comment = "check repo3");
 
         // Uninstall local command handler shim
         hrnProtocolLocalShimUninstall();

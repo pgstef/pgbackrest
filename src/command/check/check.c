@@ -9,6 +9,7 @@ Check Command
 #include "command/check/check.h"
 #include "command/check/common.h"
 #include "command/check/report.h"
+#include "command/lock.h"
 #include "command/stanza/common.h"
 #include "common/debug.h"
 #include "common/io/fdWrite.h"
@@ -134,26 +135,37 @@ checkPrimary(const DbGetResult dbGroup)
             repoArchiveId[repoIdx] = infoArchiveId(infoArchiveRepoIdx(repoIdx));
         }
 
-        // Perform a WAL switch
-        const String *const walSegment = dbWalSwitch(dbGroup.primary);
+        // Acquire the check lock so the WAL is archived to repositories with zero archive retention
+        cmdLockAcquireP();
 
-        // Wait for the WAL to appear in each repo
-        for (unsigned int repoIdx = 0; repoIdx < cfgOptionGroupIdxTotal(cfgOptGrpRepo); repoIdx++)
+        TRY_BEGIN()
         {
-            LOG_INFO_FMT(CFGCMD_CHECK " %s archive for WAL (primary)", cfgOptionGroupName(cfgOptGrpRepo, repoIdx));
+            // Perform a WAL switch
+            const String *const walSegment = dbWalSwitch(dbGroup.primary);
 
-            const String *const walSegmentFile = walSegmentFindOne(
-                storageRepoIdx(repoIdx), repoArchiveId[repoIdx], walSegment, cfgOptionUInt64(cfgOptArchiveTimeout));
+            // Wait for the WAL to appear in each repo
+            for (unsigned int repoIdx = 0; repoIdx < cfgOptionGroupIdxTotal(cfgOptGrpRepo); repoIdx++)
+            {
+                LOG_INFO_FMT(CFGCMD_CHECK " %s archive for WAL (primary)", cfgOptionGroupName(cfgOptGrpRepo, repoIdx));
 
-            LOG_INFO_FMT(
-                "WAL segment %s successfully archived to '%s' on %s",
-                strZ(walSegment),
-                strZ(
-                    storagePathP(
-                        storageRepoIdx(repoIdx),
-                        strNewFmt(STORAGE_REPO_ARCHIVE "/%s/%s", strZ(repoArchiveId[repoIdx]), strZ(walSegmentFile)))),
-                cfgOptionGroupName(cfgOptGrpRepo, repoIdx));
+                const String *const walSegmentFile = walSegmentFindOne(
+                    storageRepoIdx(repoIdx), repoArchiveId[repoIdx], walSegment, cfgOptionUInt64(cfgOptArchiveTimeout));
+
+                LOG_INFO_FMT(
+                    "WAL segment %s successfully archived to '%s' on %s",
+                    strZ(walSegment),
+                    strZ(
+                        storagePathP(
+                            storageRepoIdx(repoIdx),
+                            strNewFmt(STORAGE_REPO_ARCHIVE "/%s/%s", strZ(repoArchiveId[repoIdx]), strZ(walSegmentFile)))),
+                    cfgOptionGroupName(cfgOptGrpRepo, repoIdx));
+            }
         }
+        FINALLY()
+        {
+            cmdLockReleaseP();
+        }
+        TRY_END();
 
         dbFree(dbGroup.primary);
     }

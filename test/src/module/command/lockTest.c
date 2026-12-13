@@ -42,6 +42,7 @@ testRun(void)
         // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("write backup data");
 
+        TEST_RESULT_VOID(cmdLockWriteP(.walStart = STRDEF("000000010000000000000002")), "write wal start");
         TEST_RESULT_VOID(
             cmdLockWriteP(.percentComplete = VARUINT(5555), .sizeComplete = VARUINT64(1754824), .size = VARUINT64(3159000)),
             "write backup data");
@@ -70,6 +71,8 @@ testRun(void)
             "write backup data");
         TEST_RESULT_BOOL(cmdLockLocal.remoteState != remoteState, true, "remote state updated");
 
+        TEST_RESULT_VOID(cmdLockWriteP(.walStop = STRDEF("000000010000000000000003")), "write wal stop");
+
         // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("read backup data");
 
@@ -79,6 +82,8 @@ testRun(void)
         TEST_RESULT_UINT(varUInt(lockReadResult.data.percentComplete), 10000, "check percent complete");
         TEST_RESULT_UINT(varUInt64(lockReadResult.data.sizeComplete), 3159000, "check size complete");
         TEST_RESULT_UINT(varUInt64(lockReadResult.data.size), 3159000, "check size");
+        TEST_RESULT_STR_Z(lockReadResult.data.walStart, "000000010000000000000002", "check wal start");
+        TEST_RESULT_STR_Z(lockReadResult.data.walStop, "000000010000000000000003", "check wal stop");
 
         // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("clear backup data");
@@ -88,6 +93,7 @@ testRun(void)
         TEST_ASSIGN(lockReadResult, cmdLockRead(lockTypeBackup, STRDEF("test"), 0), "read backup data");
         TEST_RESULT_UINT(lockReadResult.status, lockReadStatusValid, "check status");
         TEST_RESULT_PTR(lockReadResult.data.size, NULL, "check size is NULL");
+        TEST_RESULT_STR(lockReadResult.data.walStart, NULL, "check wal start is NULL");
 
         // -------------------------------------------------------------------------------------------------------------------------
         TEST_TITLE("lock release");
@@ -114,6 +120,27 @@ testRun(void)
             "write restore data");
         TEST_RESULT_UINT(cmdLockLocal.remoteTime, 0, "restore data not written to remotes");
         TEST_RESULT_UINT(varUInt64(cmdLockRead(lockTypeRestore, STRDEF("test"), 0).data.size), 3159000, "check size");
+        TEST_RESULT_VOID(cmdLockReleaseP(), "release locks");
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("acquire check command lock");
+
+        argList = strLstNew();
+        hrnCfgArgRawZ(argList, cfgOptStanza, "test");
+        hrnCfgArgRawZ(argList, cfgOptPgPath, "/pg1");
+        hrnCfgArgRawZ(argList, cfgOptLockPath, TEST_PATH);
+        hrnCfgArgRawZ(argList, cfgOptRepoPath, "/repo1");
+        HRN_CFG_LOAD(cfgCmdCheck, argList, .noStd = true);
+
+        TEST_RESULT_BOOL(cmdLockHeld(lockTypeCheck, STRDEF("test"), 0), false, "check lock not held");
+        TEST_RESULT_VOID(cmdLockAcquireP(), "acquire check lock");
+        TEST_STORAGE_LIST(storageTest, NULL, "test-check-1.lock\n", .comment = "check lock file");
+        TEST_RESULT_BOOL(cmdLockHeld(lockTypeCheck, STRDEF("test"), 0), true, "check lock held");
+
+        // The lock is held when the lock file cannot be read
+        HRN_SYSTEM("echo '' > " TEST_PATH "/test-check-1.lock");
+        TEST_RESULT_BOOL(cmdLockHeld(lockTypeCheck, STRDEF("test"), 0), true, "check lock held");
+
         TEST_RESULT_VOID(cmdLockReleaseP(), "release locks");
 
         // -------------------------------------------------------------------------------------------------------------------------
@@ -239,7 +266,8 @@ testRun(void)
                     cmdLockWriteRemote(
                         client, lockFileName,
                         (LockWriteParam){
-                    .percentComplete = VARUINT(0), .sizeComplete = VARUINT64(0), .size = VARUINT64(3159000)
+                    .percentComplete = VARUINT(0), .sizeComplete = VARUINT64(0), .size = VARUINT64(3159000),
+                    .walStart = STRDEF("000000010000000000000002"), .walStop = STRDEF("000000010000000000000003")
                 }),
                     "write lock data");
 
@@ -248,6 +276,8 @@ testRun(void)
                 TEST_RESULT_UINT(varUInt(lockReadResult.data.percentComplete), 0, "check percent complete");
                 TEST_RESULT_UINT(varUInt64(lockReadResult.data.sizeComplete), 0, "check size complete");
                 TEST_RESULT_UINT(varUInt64(lockReadResult.data.size), 3159000, "check size");
+                TEST_RESULT_STR_Z(lockReadResult.data.walStart, "000000010000000000000002", "check wal start");
+                TEST_RESULT_STR_Z(lockReadResult.data.walStop, "000000010000000000000003", "check wal stop");
 
                 TEST_RESULT_VOID(cmdLockWriteRemote(client, lockFileName, (LockWriteParam){0}), "clear lock data");
 
@@ -256,6 +286,8 @@ testRun(void)
                 TEST_RESULT_PTR(lockReadResult.data.percentComplete, NULL, "check percent complete is NULL");
                 TEST_RESULT_PTR(lockReadResult.data.sizeComplete, NULL, "check size complete is NULL");
                 TEST_RESULT_PTR(lockReadResult.data.size, NULL, "check size is NULL");
+                TEST_RESULT_STR(lockReadResult.data.walStart, NULL, "check wal start is NULL");
+                TEST_RESULT_STR(lockReadResult.data.walStop, NULL, "check wal stop is NULL");
 
                 protocolClientFree(client);
             }
@@ -296,6 +328,48 @@ testRun(void)
                 TEST_RESULT_LOG(
                     "P00   WARN: unable to write lock data on remote: unable to seek to 0 in file '" TEST_PATH "/test-lock-99.lock'"
                     ": [9] Bad file descriptor");
+
+                protocolClientFree(client);
+            }
+            HRN_FORK_PARENT_END();
+        }
+        HRN_FORK_END();
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("write lock data on remote error with zero archive retention");
+
+        hrnCfgArgKeyRawZ(argList, cfgOptRepoPath, 2, "/repo2");
+        hrnCfgArgKeyRawZ(argList, cfgOptRepoRetentionArchive, 1, "1");
+        hrnCfgArgKeyRawZ(argList, cfgOptRepoRetentionArchive, 2, "0");
+        HRN_CFG_LOAD(cfgCmdBackup, argList, .role = cfgCmdRoleRemote, .noStd = true);
+
+        HRN_FORK_BEGIN()
+        {
+            HRN_FORK_CHILD_BEGIN()
+            {
+                TEST_RESULT_VOID(cmdLockAcquireP(), "acquire backup:remote lock");
+
+                // Close the lock file so the write fails
+                hrnLockFdClose(lockFileName);
+
+                ProtocolServer *server = protocolServerNew(
+                    STRDEF("test"), STRDEF("lock"), HRN_FORK_CHILD_READ(), HRN_FORK_CHILD_WRITE());
+
+                static const ProtocolServerHandler commandHandler[] = {PROTOCOL_SERVER_HANDLER_LOCK_LIST};
+                protocolServerProcess(server, NULL, LSTDEF(commandHandler));
+
+                cmdLockReleaseP();
+            }
+            HRN_FORK_CHILD_END();
+
+            HRN_FORK_PARENT_BEGIN()
+            {
+                ProtocolClient *client = protocolClientNew(
+                    STRDEF("test"), STRDEF("lock"), HRN_FORK_PARENT_READ(0), HRN_FORK_PARENT_WRITE(0));
+
+                TEST_ERROR(
+                    cmdLockWriteRemote(client, lockFileName, (LockWriteParam){0}), FileOpenError,
+                    "raised from test: unable to seek to 0 in file '" TEST_PATH "/test-lock-99.lock': [9] Bad file descriptor");
 
                 protocolClientFree(client);
             }

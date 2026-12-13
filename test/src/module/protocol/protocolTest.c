@@ -438,8 +438,9 @@ testRun(void)
             protocolRemoteParamSsh(protocolStorageTypeRepo, 0),
             "-o\nLogLevel=error\n-o\nCompression=no\n-o\nPasswordAuthentication=no\n-p\n444\nrepo-host-user@repo-host\n"
             TEST_PROJECT_EXE " --config=/path/pgbackrest.conf --config-include-path=/path/include --config-path=/path/config"
-            " --exec-id=1-test --log-level-console=off --log-level-file=info --log-level-stderr=error --log-subprocess"
-            " --pg1-path=/unused --process=0 --remote-type=repo --repo=1 --stanza=test1 check:remote\n",
+            " --exec-id=1-test --lock=test1-check-1.lock --lock=test1-check-2.lock --log-level-console=off --log-level-file=info"
+            " --log-level-stderr=error --log-subprocess --pg1-path=/unused --process=0 --remote-type=repo --repo=1 --stanza=test1"
+            " check:remote\n",
             "check config");
 
         // -------------------------------------------------------------------------------------------------------------------------

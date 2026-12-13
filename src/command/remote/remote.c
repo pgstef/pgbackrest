@@ -84,8 +84,9 @@ cmdRemote(ProtocolServer *const server)
                 // Acquire a lock if this command requires a lock
                 if (cfgLockRemoteRequired())
                 {
-                    // Make sure the local host is not stopped
-                    lockStopTest();
+                    // Make sure the local host is not stopped. The check command runs when the host is stopped.
+                    if (cfgLockType() != lockTypeCheck)
+                        lockStopTest();
 
                     // Acquire the lock
                     cmdLockAcquireP();

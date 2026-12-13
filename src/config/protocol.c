@@ -33,7 +33,15 @@ configOptionProtocol(PackRead *const param)
             CfgParseOptionResult option = cfgParseOptionP(pckReadStrP(param));
             CHECK(AssertError, option.found, "option not found");
 
-            varLstAdd(optionList, varDup(cfgOptionIdxVar(option.id, cfgOptionKeyToIdx(option.id, option.keyIdx + 1))));
+            // The value is NULL when the option is in a group and the key is not configured on this host
+            bool keyFound = !cfgOptionGroup(option.id);
+
+            for (unsigned int idx = 0; !keyFound && idx < cfgOptionGroupIdxTotal(cfgOptionGroupId(option.id)); idx++)
+                keyFound = cfgOptionGroupIdxToKey(cfgOptionGroupId(option.id), idx) == option.keyIdx + 1;
+
+            varLstAdd(
+                optionList,
+                keyFound ? varDup(cfgOptionIdxVar(option.id, cfgOptionKeyToIdx(option.id, option.keyIdx + 1))) : NULL);
         }
 
         pckWriteStrP(protocolServerResultData(result), jsonFromVar(varNewVarLst(optionList)));

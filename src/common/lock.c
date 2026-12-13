@@ -32,11 +32,17 @@ Constants
 // general system error.
 #define LOCK_ON_EXEC_ID                                             -2
 
+// Retries and time between retries when a shared lock cannot be acquired
+#define LOCK_SHARED_RETRY                                           10
+#define LOCK_SHARED_RETRY_TIME                                      ((TimeMSec)10)
+
 #define LOCK_KEY_EXEC_ID                                            STRID6("execId", 0x12e0c56051)
 #define LOCK_KEY_PERCENT_COMPLETE                                   STRID6("pctCplt", 0x14310a140d01)
 #define LOCK_KEY_PROCESS_ID                                         STRID5("pid", 0x11300)
 #define LOCK_KEY_SIZE_COMPLETE                                      STRID6("szCplt", 0x50c4286931)
 #define LOCK_KEY_SIZE                                               STRID5("sz", 0x3530)
+#define LOCK_KEY_WAL_START                                          STRID6("walStart", 0x512054e0c0571)
+#define LOCK_KEY_WAL_STOP                                           STRID6("walStop", 0x103d4e0c0571)
 
 /***********************************************************************************************************************************
 Mem context and local variables
@@ -45,6 +51,7 @@ typedef struct LockFile
 {
     String *name;                                                   // Name of lock file
     int fd;                                                         // File descriptor for lock file
+    bool shared;                                                    // Is the lock shared with other processes?
     bool written;                                                   // Has the lock file been written?
 } LockFile;
 
@@ -147,6 +154,12 @@ lockReadData(const String *const lockFileName, const int fd)
 
                 if (jsonReadKeyExpectStrId(json, LOCK_KEY_SIZE_COMPLETE))
                     result.sizeComplete = varNewUInt64(jsonReadUInt64(json));
+
+                if (jsonReadKeyExpectStrId(json, LOCK_KEY_WAL_START))
+                    result.walStart = jsonReadStr(json);
+
+                if (jsonReadKeyExpectStrId(json, LOCK_KEY_WAL_STOP))
+                    result.walStop = jsonReadStr(json);
             }
             MEM_CONTEXT_PRIOR_END();
         }
@@ -168,6 +181,7 @@ lockAcquire(const String *const lockFileName, const LockAcquireParam param)
     FUNCTION_LOG_BEGIN(logLevelTrace);
         FUNCTION_LOG_PARAM(STRING, lockFileName);
         FUNCTION_LOG_PARAM(BOOL, param.returnOnNoLock);
+        FUNCTION_LOG_PARAM(BOOL, param.shared);
     FUNCTION_LOG_END();
 
     ASSERT(lockFileName != NULL);
@@ -184,6 +198,7 @@ lockAcquire(const String *const lockFileName, const LockAcquireParam param)
         bool retry;
         int errNo = 0;
         int fd = -1;
+        unsigned int sharedRetry = 0;
 
         do
         {
@@ -206,10 +221,23 @@ lockAcquire(const String *const lockFileName, const LockAcquireParam param)
             else
             {
                 // Attempt to lock the file
-                if (flock(fd, LOCK_EX | LOCK_NB) == -1)
+                if (flock(fd, (param.shared ? LOCK_SH : LOCK_EX) | LOCK_NB) == -1)
                 {
                     // Save the error for reporting outside the loop
                     errNo = errno;
+
+                    // A shared lock cannot be acquired for an instant while another process reads or releases it, so retry
+                    if (param.shared && sharedRetry < LOCK_SHARED_RETRY)
+                    {
+                        close(fd);
+                        fd = -1;
+
+                        sharedRetry++;
+                        sleepMSec(LOCK_SHARED_RETRY_TIME);
+                        retry = true;
+
+                        continue;
+                    }
 
                     // Get execId from lock file and close it
                     const String *execId = NULL;
@@ -272,7 +300,7 @@ lockAcquire(const String *const lockFileName, const LockAcquireParam param)
         {
             MEM_CONTEXT_OBJ_BEGIN(lockLocal.lockList)
             {
-                lstAdd(lockLocal.lockList, &(LockFile){.name = strDup(lockFileName), .fd = fd});
+                lstAdd(lockLocal.lockList, &(LockFile){.name = strDup(lockFileName), .fd = fd, .shared = param.shared});
             }
             MEM_CONTEXT_OBJ_END();
 
@@ -362,6 +390,8 @@ lockWrite(const String *const lockFileName, const LockWriteParam param)
         FUNCTION_LOG_PARAM(VARIANT, param.percentComplete);
         FUNCTION_LOG_PARAM(VARIANT, param.sizeComplete);
         FUNCTION_LOG_PARAM(VARIANT, param.size);
+        FUNCTION_LOG_PARAM(STRING, param.walStart);
+        FUNCTION_LOG_PARAM(STRING, param.walStop);
     FUNCTION_LOG_END();
 
     ASSERT(lockFileName != NULL);
@@ -384,6 +414,12 @@ lockWrite(const String *const lockFileName, const LockWriteParam param)
 
         if (param.sizeComplete != NULL)
             jsonWriteUInt64(jsonWriteKeyStrId(json, LOCK_KEY_SIZE_COMPLETE), varUInt64(param.sizeComplete));
+
+        if (param.walStart != NULL)
+            jsonWriteStr(jsonWriteKeyStrId(json, LOCK_KEY_WAL_START), param.walStart);
+
+        if (param.walStop != NULL)
+            jsonWriteStr(jsonWriteKeyStrId(json, LOCK_KEY_WAL_STOP), param.walStop);
 
         jsonWriteObjectEnd(json);
 
@@ -454,7 +490,10 @@ lockRelease(const LockReleaseParam param)
             // Remove lock file if this lock was not acquired by matching execId
             if (lockFile->fd != LOCK_ON_EXEC_ID)
             {
-                storageRemoveP(lockLocal.storage, lockFile->name);
+                // A shared lock file is only removed by the last process that holds the lock
+                if (!lockFile->shared || flock(lockFile->fd, LOCK_EX | LOCK_NB) == 0)
+                    storageRemoveP(lockLocal.storage, lockFile->name);
+
                 close(lockFile->fd);
             }
 

@@ -8,6 +8,7 @@ Expire Command
 #include "command/check/common.h"
 #include "command/control/common.h"
 #include "command/expire/expire.h"
+#include "command/lock.h"
 #include "command/stanza/common.h"
 #include "common/debug.h"
 #include "common/format/cipherBlockFormat.h"
@@ -439,17 +440,19 @@ logExpire(ArchiveExpired *const archiveExpire, const String *const archiveId, co
 }
 
 /***********************************************************************************************************************************
-Expire WAL for a single archive id, removing everything not covered by the supplied retention ranges
+Expire WAL for a single archive id, removing everything not covered by the supplied retention ranges. When checkKeep is set, WAL
+after the last retention range is kept while a check is running.
 ***********************************************************************************************************************************/
 static void
 expireArchiveId(
-    const String *const archiveId, const List *const archiveRangeList, const String *const archiveExpireMax,
+    const String *const archiveId, const List *const archiveRangeList, const String *const archiveExpireMax, const bool checkKeep,
     const unsigned int repoIdx)
 {
     FUNCTION_LOG_BEGIN(logLevelDebug);
         FUNCTION_LOG_PARAM(STRING, archiveId);
         FUNCTION_LOG_PARAM(LIST, archiveRangeList);
         FUNCTION_LOG_PARAM(STRING, archiveExpireMax);
+        FUNCTION_LOG_PARAM(BOOL, checkKeep);
         FUNCTION_LOG_PARAM(UINT, repoIdx);
     FUNCTION_LOG_END();
 
@@ -460,6 +463,20 @@ expireArchiveId(
     {
         // Initialize the expired archive information for this archive id
         ArchiveExpired archiveExpire = {.total = 0, .start = NULL, .stop = NULL};
+
+        // Get the last WAL segment required by a backup. The retention ranges of the backups are in order. A running check waits
+        // for a WAL segment that is after it.
+        const String *walRangeMax = NULL;
+
+        for (unsigned int rangeIdx = 0; rangeIdx < lstSize(archiveRangeList); rangeIdx++)
+        {
+            const ArchiveRange *const archiveRange = lstGet(archiveRangeList, rangeIdx);
+
+            if (archiveRange->stop != NULL)
+                walRangeMax = archiveRange->stop;
+        }
+
+        ASSERT(!checkKeep || walRangeMax != NULL);
 
         // Get all major archive paths (timeline and first 32 bits of LSN)
         const StringList *const walPathList = strLstSort(
@@ -486,8 +503,9 @@ expireArchiveId(
                 }
             }
 
-            // Remove the entire directory if all archive is expired
-            if (removeArchive)
+            // Remove the entire directory if all archive is expired. A directory after the last retention range is not removed
+            // when WAL may be kept for a check since the check may archive to it while it is removed.
+            if (removeArchive && !(checkKeep && strCmp(walPath, strSubN(walRangeMax, 0, 16)) > 0))
             {
                 // Execute the real expiration and deletion only if the dry-run mode is disabled
                 if (!cfgOptionValid(cfgOptDryRun) || !cfgOptionBool(cfgOptDryRun))
@@ -520,10 +538,16 @@ expireArchiveId(
                         .expression = STRDEF("^[0-F]{24}.*$")),
                     sortOrderAsc);
 
+                // Is a check running? The lock is read after the list so WAL archived for a check that starts later is not in the
+                // list.
+                const bool checkRunning = checkKeep && cmdLockHeld(lockTypeCheck, cfgOptionStr(cfgOptStanza), repoIdx);
+
                 for (unsigned int subIdx = 0; subIdx < strLstSize(walSubPathList); subIdx++)
                 {
-                    removeArchive = true;
                     const String *const walSubPath = strLstGet(walSubPathList, subIdx);
+
+                    // Keep WAL after the last retention range while a check is running since the check may be waiting for it
+                    removeArchive = !(checkRunning && strCmp(strSubN(walSubPath, 0, 24), walRangeMax) > 0);
 
                     // Determine if the individual archive log is used in a backup
                     for (unsigned int rangeIdx = 0; rangeIdx < lstSize(archiveRangeList); rangeIdx++)
@@ -598,13 +622,18 @@ removeExpiredArchive(
     MEM_CONTEXT_TEMP_BEGIN()
     {
         // Get the retention options. repo-archive-retention-type always has a value as it defaults to "full"
-        const BackupType archiveRetentionType = (BackupType)cfgOptionIdxStrId(cfgOptRepoRetentionArchiveType, repoIdx);
-        const unsigned int archiveRetention = cfgOptionIdxTest(
-            cfgOptRepoRetentionArchive, repoIdx) ? cfgOptionIdxUInt(cfgOptRepoRetentionArchive, repoIdx) : 0;
+        const bool archiveRetentionSet = cfgOptionIdxTest(cfgOptRepoRetentionArchive, repoIdx);
+        const unsigned int archiveRetention = archiveRetentionSet ? cfgOptionIdxUInt(cfgOptRepoRetentionArchive, repoIdx) : 0;
+
+        // When archive retention is zero only the WAL required to make each backup consistent is retained. All backups are in the
+        // retention list so the type is incr.
+        const bool archiveRetentionZero = archiveRetentionSet && archiveRetention == 0;
+        const BackupType archiveRetentionType =
+            archiveRetentionZero ? backupTypeIncr : (BackupType)cfgOptionIdxStrId(cfgOptRepoRetentionArchiveType, repoIdx);
 
         // If archive retention is undefined, then ignore archiving. The user does not have to set this - it will be defaulted in
         // cfgLoadUpdateOption based on certain rules.
-        if (archiveRetention == 0)
+        if (!archiveRetentionSet)
         {
             const String *const msg = strNewZ("- archive logs will not be expired");
 
@@ -745,7 +774,7 @@ removeExpiredArchive(
                                 ArchiveRange archiveRange = {.start = strDup(walExpireBefore), .stop = NULL};
                                 lstAdd(archiveRangeList, &archiveRange);
 
-                                expireArchiveId(archiveId, archiveRangeList, NULL, repoIdx);
+                                expireArchiveId(archiveId, archiveRangeList, NULL, false, repoIdx);
                             }
                             // Otherwise, if this is not the current database, delete the whole archive directory. The current DB
                             // archive directory is the live destination for archive-push and must not be deleted.
@@ -841,9 +870,13 @@ removeExpiredArchive(
                                     };
 
                                     // If this is not the retention backup, then set the stop, otherwise set the expire max to
-                                    // the archive start of the archive to retain
-                                    if (strCmp(backupData->backupLabel, archiveRetentionBackup.backupLabel) != 0)
+                                    // the archive start of the archive to retain. When archive retention is zero the stop is
+                                    // set for all backups and there is no expire max so WAL after the newest backup is expired.
+                                    if (archiveRetentionZero ||
+                                        strCmp(backupData->backupLabel, archiveRetentionBackup.backupLabel) != 0)
+                                    {
                                         archiveRange.stop = strDup(backupData->backupArchiveStop);
+                                    }
                                     else
                                         archiveExpireMax = strDup(archiveRange.start);
 
@@ -867,7 +900,9 @@ removeExpiredArchive(
                             // walExpireBefore < archiveExpireMax avoids an inverted range and skips the case where the segment is
                             // newer than the retention backup start (nothing extra to preserve there). archiveExpireMax is always
                             // set here: the retention backup is in archiveIdBackupList and has an archive start (checked above).
-                            if (walExpireBefore != NULL && strCmp(walExpireBefore, archiveExpireMax) < 0)
+                            // The exception is zero archive retention, where everything from the requested segment is preserved.
+                            if (walExpireBefore != NULL &&
+                                (archiveExpireMax == NULL || strCmp(walExpireBefore, archiveExpireMax) < 0))
                             {
                                 ArchiveRange archiveRange =
                                 {
@@ -883,7 +918,7 @@ removeExpiredArchive(
                             }
 
                             // Expire WAL for this archive id according to the retention ranges computed above
-                            expireArchiveId(archiveId, archiveRangeList, archiveExpireMax, repoIdx);
+                            expireArchiveId(archiveId, archiveRangeList, archiveExpireMax, archiveRetentionZero, repoIdx);
 
                             // Look for history files to expire
                             const StringList *const historyFilesList =

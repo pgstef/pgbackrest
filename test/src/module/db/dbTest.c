@@ -260,7 +260,8 @@ testRun(void)
             HRN_PQ_SCRIPT_START_BACKUP_GE_10(1, false, "3/3", "000000020000000300000003"));
 
         TEST_ERROR(
-            dbBackupStart(db.primary, false, true), DbMismatchError, "WAL timeline 2 does not match pg_control timeline 1");
+            dbBackupStart(db.primary, false, dbWalSegmentCurrent(db.primary)), DbMismatchError,
+            "WAL timeline 2 does not match pg_control timeline 1");
 
         // Start backup with checkpoint error
         HRN_PQ_SCRIPT_SET(
@@ -268,7 +269,7 @@ testRun(void)
             HRN_PQ_SCRIPT_START_BACKUP_GE_10(1, false, "4/4", "000000010000000400000004"));
 
         TEST_ERROR(
-            dbBackupStart(db.primary, false, true), DbMismatchError,
+            dbBackupStart(db.primary, false, dbWalSegmentCurrent(db.primary)), DbMismatchError,
             "current checkpoint '3/3' is less than backup start '4/4'");
 
         // Start backup
@@ -276,11 +277,12 @@ testRun(void)
             HRN_PQ_SCRIPT_CURRENT_WAL(1, "000000010000000300000002"),
             HRN_PQ_SCRIPT_START_BACKUP_GE_10(1, false, "3/3", "000000010000000300000003"));
 
+        TEST_RESULT_STR_Z(dbWalSegmentCurrent(db.primary), "000000010000000300000002", "wal segment check");
+
         DbBackupStartResult backupStartResult = {0};
-        TEST_ASSIGN(backupStartResult, dbBackupStart(db.primary, false, true), "start backup");
+        TEST_ASSIGN(backupStartResult, dbBackupStart(db.primary, false, STRDEF("000000010000000300000002")), "start backup");
         TEST_RESULT_STR_Z(backupStartResult.lsn, "3/3", "check lsn");
         TEST_RESULT_STR_Z(backupStartResult.walSegmentName, "000000010000000300000003", "check wal segment name");
-        TEST_RESULT_STR_Z(backupStartResult.walSegmentCheck, "000000010000000300000002", "check wal segment check");
 
         // Get database list
         HRN_PQ_SCRIPT_SET(HRN_PQ_SCRIPT_DATABASE_LIST_1(1, "test1"));
@@ -330,7 +332,7 @@ testRun(void)
         HRN_PQ_SCRIPT_SET(
             HRN_PQ_SCRIPT_START_BACKUP_GE_10(1, true, "5/4", "000000050000000500000004"));
 
-        TEST_RESULT_STR_Z(dbBackupStart(db.primary, true, false).lsn, "5/4", "start backup");
+        TEST_RESULT_STR_Z(dbBackupStart(db.primary, true, NULL).lsn, "5/4", "start backup");
 
         // Wait for standby to sync
         HRN_PQ_SCRIPT_SET(HRN_PQ_SCRIPT_REPLAY_WAIT(2, "5/4"));
@@ -398,10 +400,11 @@ testRun(void)
             HRN_PQ_SCRIPT_CREATE_RESTORE_POINT(1, "5/5"),
             HRN_PQ_SCRIPT_WAL_SWITCH(1, "5/5000028", "000000050000000500000005"));
 
-        TEST_ASSIGN(backupStartResult, dbBackupStart(db.primary, false, true), "start backup");
+        TEST_RESULT_STR_Z(dbWalSegmentCurrent(db.primary), "000000050000000500000005", "wal segment check");
+
+        TEST_ASSIGN(backupStartResult, dbBackupStart(db.primary, false, STRDEF("000000050000000500000005")), "start backup");
         TEST_RESULT_STR_Z(backupStartResult.lsn, "5/5", "check lsn");
         TEST_RESULT_STR_Z(backupStartResult.walSegmentName, "000000050000000500000005", "check wal segment name");
-        TEST_RESULT_STR_Z(backupStartResult.walSegmentCheck, "000000050000000500000005", "check wal segment check");
 
         TEST_ERROR(
             dbReplayWait(db.standby, STRDEF("4/4"), 5, 1000), DbMismatchError, "standby checkpoint '5/5' is ahead of target '4/4'");
@@ -517,7 +520,7 @@ testRun(void)
             HRN_PQ_SCRIPT_CURRENT_WAL(1, "000000050000000500000004"),
             HRN_PQ_SCRIPT_START_BACKUP_GE_10(1, false, "5/5", "000000050000000500000005"));
 
-        TEST_ASSIGN(backupStartResult, dbBackupStart(db.primary, false, true), "start backup");
+        TEST_ASSIGN(backupStartResult, dbBackupStart(db.primary, false, dbWalSegmentCurrent(db.primary)), "start backup");
 
         TEST_RESULT_LOG(
             "P00   WARN: start-fast is disabled and db-timeout (299s) is smaller than the PostgreSQL checkpoint_timeout (300s) -"
@@ -549,10 +552,11 @@ testRun(void)
             HRN_PQ_SCRIPT_CURRENT_WAL(1, "000000060000000600000005"),
             HRN_PQ_SCRIPT_START_BACKUP_GE_15(1, false, "6/6", "000000060000000600000006"));
 
-        TEST_ASSIGN(backupStartResult, dbBackupStart(db.primary, false, true), "start backup");
+        TEST_RESULT_STR_Z(dbWalSegmentCurrent(db.primary), "000000060000000600000005", "wal segment check");
+
+        TEST_ASSIGN(backupStartResult, dbBackupStart(db.primary, false, STRDEF("000000060000000600000005")), "start backup");
         TEST_RESULT_STR_Z(backupStartResult.lsn, "6/6", "check lsn");
         TEST_RESULT_STR_Z(backupStartResult.walSegmentName, "000000060000000600000006", "check wal segment name");
-        TEST_RESULT_STR_Z(backupStartResult.walSegmentCheck, "000000060000000600000005", "check wal segment check");
 
         // Stop backup
         HRN_PQ_SCRIPT_SET(HRN_PQ_SCRIPT_STOP_BACKUP_GE_15(1, "6/7", "000000060000000600000006", false));

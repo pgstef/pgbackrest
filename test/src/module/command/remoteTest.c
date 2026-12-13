@@ -221,6 +221,49 @@ testRun(void)
             HRN_FORK_PARENT_END();
         }
         HRN_FORK_END();
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("check remote lock succeeds when stop file exists");
+
+        HRN_FORK_BEGIN()
+        {
+            HRN_FORK_CHILD_BEGIN()
+            {
+                StringList *argList = strLstNew();
+                hrnCfgArgRawZ(argList, cfgOptStanza, "test");
+                hrnCfgArgRawZ(argList, cfgOptProcess, "0");
+                hrnCfgArgRawStrId(argList, cfgOptRemoteType, protocolStorageTypeRepo);
+                hrnCfgArgRawZ(argList, cfgOptPgPath, "/pg");
+                HRN_CFG_LOAD(cfgCmdCheck, argList, .role = cfgCmdRoleRemote);
+
+                cmdRemote(
+                    protocolServerNew(
+                        PROTOCOL_SERVICE_REMOTE_STR, PROTOCOL_SERVICE_REMOTE_STR, HRN_FORK_CHILD_READ(), HRN_FORK_CHILD_WRITE()));
+            }
+            HRN_FORK_CHILD_END();
+
+            HRN_FORK_PARENT_BEGIN()
+            {
+                HRN_STORAGE_PUT_EMPTY(hrnStorage, "lock/all" STOP_FILE_EXT);
+
+                ProtocolClient *client = NULL;
+                TEST_ASSIGN(
+                    client,
+                    protocolClientNew(
+                        STRDEF("test"), PROTOCOL_SERVICE_REMOTE_STR,
+                        ioFdReadNewOpen(STRDEF("server read"), HRN_FORK_PARENT_READ_FD(0), 5000),
+                        ioFdWriteNewOpen(STRDEF("server write"), HRN_FORK_PARENT_WRITE_FD(0), 5000)), "new client");
+                protocolClientNoOp(client);
+
+                TEST_STORAGE_EXISTS(hrnStorage, "lock/test-check-1" LOCK_FILE_EXT, .comment = "lock exists");
+
+                protocolClientFree(client);
+
+                HRN_STORAGE_REMOVE(hrnStorage, "lock/all" STOP_FILE_EXT);
+            }
+            HRN_FORK_PARENT_END();
+        }
+        HRN_FORK_END();
     }
 
     FUNCTION_HARNESS_RETURN_VOID();

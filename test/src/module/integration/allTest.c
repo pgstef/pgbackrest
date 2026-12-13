@@ -2,6 +2,8 @@
 Real Integration Test
 ***********************************************************************************************************************************/
 #include "common/crypto/common.h"
+#include "common/regExp.h"
+#include "common/time.h"
 #include "config/config.h"
 #include "info/infoArchive.h"
 #include "info/infoBackup.h"
@@ -43,6 +45,8 @@ Test statuses
 #define TEST_STATUS_TIME                                            "time"
 #define TEST_STATUS_TIMELINE                                        "timeline"
 #define TEST_STATUS_XID                                             "xid"
+#define TEST_STATUS_ZERO                                            "zero"
+#define TEST_STATUS_ZERO_SKIP                                       "zero-skip"
 
 #define TEST_RESTORE_POINT                                          "pgbackrest"
 
@@ -50,6 +54,46 @@ Test statuses
 Passphrase generated with openssl rand -base64 32 for rekey
 ***********************************************************************************************************************************/
 #define TEST_CIPHER_PASS_REKEY                                      "U3wR+u+uplH37Lo863u+aJ74uVMPqCAevLGzu2sajYE="
+
+/***********************************************************************************************************************************
+Count WAL segments in the repo1 archive
+***********************************************************************************************************************************/
+static unsigned int
+testArchiveTotal(HrnHost *const repo)
+{
+    unsigned int result = 0;
+    StorageIterator *const storageItr = storageNewItrP(
+        hrnHostRepo1Storage(repo), STRDEF("archive/" HRN_STANZA), .recurse = true);
+
+    while (storageItrMore(storageItr))
+    {
+        const StorageInfo info = storageItrNext(storageItr);
+
+        if (info.type == storageTypeFile && regExpMatchOne(STRDEF("/[0-9A-F]{24}-"), info.name))
+            result++;
+    }
+
+    return result;
+}
+
+/***********************************************************************************************************************************
+Switch WAL and wait for PostgreSQL to report the WAL segment as archived
+***********************************************************************************************************************************/
+static void
+testWalSwitchArchived(HrnHost *const pg)
+{
+    const String *const walSegment = pckReadStrP(hrnHostSqlValue(pg, "select pg_walfile_name(pg_switch_wal())::text"));
+    const TimeMSec timeout = timeMSec() + 30000;
+
+    while (strCmp(pckReadStrP(hrnHostSqlValue(pg, "select coalesce(last_archived_wal, '')::text from pg_stat_archiver")),
+                  walSegment) < 0)
+    {
+        if (timeMSec() > timeout)
+            THROW_FMT(AssertError, "WAL segment %s was not archived", strZ(walSegment));
+
+        sleepMSec(100);
+    }
+}
 
 /***********************************************************************************************************************************
 Test Run
@@ -521,6 +565,46 @@ testRun(void)
 
             // Check that backup recovered to the expected target
             TEST_HOST_SQL_ONE_STR_Z(pg1, "select message from status", TEST_STATUS_TIMELINE);
+        }
+
+        // -------------------------------------------------------------------------------------------------------------------------
+        if (!hrnHostRepoVersioning())
+        {
+            TEST_TITLE("zero archive retention");
+
+            // Promote the standby so WAL is generated
+            HRN_HOST_PG_PROMOTE(pg1);
+
+            hrnHostConfigUpdateP(.archiveRetentionZero = BOOL_TRUE_VAR);
+
+            // WAL is not archived when no backup or check is running
+            const unsigned int archiveTotal = testArchiveTotal(repo);
+
+            HRN_HOST_SQL_EXEC(pg1, "update status set message = '" TEST_STATUS_ZERO "'");
+            testWalSwitchArchived(pg1);
+            TEST_RESULT_UINT(testArchiveTotal(repo), archiveTotal, "WAL not archived");
+
+            // WAL is archived for a check
+            TEST_HOST_BR(pg1, CFGCMD_CHECK);
+            TEST_RESULT_UINT(testArchiveTotal(repo), archiveTotal + 1, "WAL archived for check");
+
+            // Backup must check that the WAL it requires was archived
+            TEST_HOST_BR(repo, CFGCMD_BACKUP, .option = "--type=full --repo=1 --no-archive-check", .resultExpect = 31);
+            TEST_HOST_BR(repo, CFGCMD_BACKUP, .option = "--type=full --repo=1");
+
+            // WAL is not archived after the backup
+            const unsigned int archiveTotalBackup = testArchiveTotal(repo);
+
+            HRN_HOST_SQL_EXEC(pg1, "update status set message = '" TEST_STATUS_ZERO_SKIP "'");
+            testWalSwitchArchived(pg1);
+            TEST_RESULT_UINT(testArchiveTotal(repo), archiveTotalBackup, "WAL not archived");
+
+            // Restore recovers to the end of the backup
+            HRN_HOST_PG_STOP(pg1);
+            TEST_HOST_BR(pg1, CFGCMD_RESTORE, .option = "--delta --repo=1");
+            HRN_HOST_PG_START(pg1);
+
+            TEST_HOST_SQL_ONE_STR_Z(pg1, "select message from status", TEST_STATUS_ZERO);
         }
 
         // -------------------------------------------------------------------------------------------------------------------------

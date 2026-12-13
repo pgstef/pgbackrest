@@ -290,6 +290,7 @@ hrnBackupPqScript(const unsigned int pgVersion, const time_t backupTimeStart, Hr
             const char *const walSegment = param.walSwitch ? walSegmentStart : walSegmentPrior;
 
             HRN_PQ_SCRIPT_ADD(HRN_PQ_SCRIPT_CURRENT_WAL(1, walSegment));
+            HRN_PQ_SCRIPT_ADD(HRN_PQ_SCRIPT_CURRENT_WAL(1, walSegment));
         }
 
         // Start backup

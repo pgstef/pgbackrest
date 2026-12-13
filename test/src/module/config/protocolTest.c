@@ -47,9 +47,16 @@ testRun(void)
                 VariantList *list = varLstNew();
                 varLstAdd(list, varNewStr(STRDEF("repo1-host")));
                 varLstAdd(list, varNewStr(STRDEF("repo1-host-user")));
+                varLstAdd(list, varNewStr(STRDEF("stanza")));
 
                 TEST_RESULT_STRLST_Z(
-                    strLstNewVarLst(configOptionRemote(client, list)), "repo-host\nrepo-host-user\n", "get options");
+                    strLstNewVarLst(configOptionRemote(client, list)), "repo-host\nrepo-host-user\ntest1\n", "get options");
+
+                // The value is NULL when the key is not configured
+                list = varLstNew();
+                varLstAdd(list, varNewStr(STRDEF("repo2-host")));
+
+                TEST_RESULT_PTR(varLstGet(configOptionRemote(client, list), 0), NULL, "get option for missing key");
 
                 protocolClientFree(client);
             }

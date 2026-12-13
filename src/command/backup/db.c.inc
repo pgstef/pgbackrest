@@ -129,8 +129,21 @@ backupStart(const BackupData *const backupData)
                 "execute backup start: backup begins after the %s checkpoint completes",
                 cfgOptionBool(cfgOptStartFast) ? "requested immediate" : "next regular");
 
+            // If archive check then write the current WAL segment to the lock file before the backup starts. archive-push needs it
+            // to archive WAL to a repository with zero archive retention.
+            const String *walSegmentCheck = NULL;
+
+            if (cfgOptionBool(cfgOptArchiveCheck))
+            {
+                cmdLockWriteP(.walStart = dbWalSegmentCurrent(backupData->dbPrimary));
+
+                // Get the current WAL segment again. It is the first WAL segment that must be archived for the backup. A WAL
+                // segment completed before the lock file was written might not have been archived.
+                walSegmentCheck = dbWalSegmentCurrent(backupData->dbPrimary);
+            }
+
             const DbBackupStartResult dbBackupStartResult = dbBackupStart(
-                backupData->dbPrimary, cfgOptionBool(cfgOptStartFast), cfgOptionBool(cfgOptArchiveCheck));
+                backupData->dbPrimary, cfgOptionBool(cfgOptStartFast), walSegmentCheck);
 
             MEM_CONTEXT_PRIOR_BEGIN()
             {
@@ -143,6 +156,10 @@ backupStart(const BackupData *const backupData)
 
             LOG_INFO_FMT("backup start archive = %s, lsn = %s", strZ(result.walSegmentName), strZ(result.lsn));
 
+            // Write the first WAL segment required by the backup to the lock file when it was not written before the backup started
+            if (walSegmentCheck == NULL)
+                cmdLockWriteP(.walStart = result.walSegmentName);
+
             // Wait for replay on the standby to catch up
             if (backupData->dbStandby != NULL)
             {
@@ -154,16 +171,14 @@ backupStart(const BackupData *const backupData)
             // Check that WAL segments are being archived. If archiving is not working then the backup will eventually fail so
             // better to catch it as early as possible. A segment to check may not be available on older versions of PostgreSQL or
             // if archive-check is false.
-            if (dbBackupStartResult.walSegmentCheck != NULL)
+            if (walSegmentCheck != NULL)
             {
                 LOG_INFO_FMT(
-                    "check archive for %ssegment %s",
-                    strEq(result.walSegmentName, dbBackupStartResult.walSegmentCheck) ? "" : "prior ",
-                    strZ(dbBackupStartResult.walSegmentCheck));
+                    "check archive for %ssegment %s", strEq(result.walSegmentName, walSegmentCheck) ? "" : "prior ",
+                    strZ(walSegmentCheck));
 
                 walSegmentFindOne(
-                    storageRepo(), backupData->archiveId, dbBackupStartResult.walSegmentCheck,
-                    cfgOptionUInt64(cfgOptArchiveTimeout));
+                    storageRepo(), backupData->archiveId, walSegmentCheck, cfgOptionUInt64(cfgOptArchiveTimeout));
             }
         }
     }
@@ -306,6 +321,9 @@ backupStop(BackupData *const backupData, Manifest *const manifest)
             MEM_CONTEXT_PRIOR_END();
 
             LOG_INFO_FMT("backup stop archive = %s, lsn = %s", strZ(result.walSegmentName), strZ(result.lsn));
+
+            // Write the last WAL segment required by the backup to the lock file
+            cmdLockWriteP(.walStop = result.walSegmentName);
 
             // Save files returned by stop backup
             backupFilePut(manifest, STRDEF(PG_FILE_BACKUPLABEL), result.timestamp, dbBackupStopResult.backupLabel);

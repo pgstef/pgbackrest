@@ -93,8 +93,11 @@ cfgLoadUpdateOption(void)
             cfgCommandName());
     }
 
-    // If there is more than one repo configured
-    if (cfgOptionGroupIdxTotal(cfgOptGrpRepo) > 1)
+    // If there is more than one repo configured. Repos are not used by a pg remote and the repo host is not valid for the remote
+    // role so all repos appear to be local.
+    if (cfgOptionGroupIdxTotal(cfgOptGrpRepo) > 1 &&
+        !(cfgCommandRole() == cfgCmdRoleRemote && cfgOptionTest(cfgOptRemoteType) &&
+          cfgOptionStrId(cfgOptRemoteType) == CFGOPTVAL_REMOTE_TYPE_PG))
     {
         for (unsigned int optionIdx = 0; optionIdx < cfgOptionGroupIdxTotal(cfgOptGrpRepo); optionIdx++)
         {
@@ -197,8 +200,8 @@ cfgLoadUpdateOption(void)
         }
     }
 
-    // If archive retention is valid for the command, then set archive settings
-    if (cfgOptionValid(cfgOptRepoRetentionArchive))
+    // If archive retention type is valid for the command, then set archive settings
+    if (cfgOptionValid(cfgOptRepoRetentionArchiveType))
     {
         // For each possible repo, check and adjust the settings as appropriate
         for (unsigned int optionIdx = 0; optionIdx < cfgOptionGroupIdxTotal(cfgOptGrpRepo); optionIdx++)

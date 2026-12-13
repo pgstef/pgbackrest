@@ -19,6 +19,8 @@ typedef struct LockData
     const Variant *percentComplete;                                 // Percentage of backup complete * 100 (when not NULL)
     const Variant *sizeComplete;                                    // Completed size of the backup in bytes
     const Variant *size;                                            // Total size of the backup in bytes
+    const String *walStart;                                         // First WAL segment that must be archived for the backup
+    const String *walStop;                                          // Last WAL segment that must be archived for the backup
 } LockData;
 
 #include "common/time.h"
@@ -42,6 +44,7 @@ typedef struct LockAcquireParam
 {
     VAR_PARAM_HEADER;
     bool returnOnNoLock;                                            // Return when no lock acquired (rather than throw an error)
+    bool shared;                                                    // Acquire a lock that other processes can share
 } LockAcquireParam;
 
 #define lockAcquireP(lockFileName, ...)                                                                                            \
@@ -56,6 +59,8 @@ typedef struct LockWriteParam
     const Variant *percentComplete;                                 // Percentage of backup complete * 100 (when not NULL)
     const Variant *sizeComplete;                                    // Completed size of the backup in bytes
     const Variant *size;                                            // Total size of the backup in bytes
+    const String *walStart;                                         // First WAL segment that must be archived for the backup
+    const String *walStop;                                          // Last WAL segment that must be archived for the backup
 } LockWriteParam;
 
 #define lockWriteP(lockFileName, ...)                                                                                              \

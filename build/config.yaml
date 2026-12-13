@@ -24,7 +24,7 @@
 #   Does the command require a lock on the remote? The lock will only be acquired for process id 0.
 #
 # lock-type:
-#   What type of lock is required (archive, backup, or all)?
+#   What type of lock is required (archive, backup, check, restore, or all)?
 #
 # parameter-allowed
 #   Does the command allow parameters? If not then the config parser will automatically error out if parameters are detected. If so,
@@ -69,6 +69,8 @@ command:
   check:
     command-role:
       remote: {}
+    lock-remote-required: true
+    lock-type: check
     log-file: false
 
   expire:
@@ -601,6 +603,7 @@ option:
       annotate: {}
       archive-push: {}
       backup: {}
+      check: {}
       expire: {}
       stanza-create: {}
       stanza-delete: {}
@@ -859,6 +862,7 @@ option:
       archive-get: {}
       archive-push: {}
       backup: {}
+      check: {}
       expire: {}
       info: {}
       restore: {}
@@ -1949,12 +1953,15 @@ option:
     group: repo
     type: integer
     required: false
-    allow-range: [1, 9999999]
+    allow-range: [0, 9999999]
     command:
+      archive-push: {}
       backup: {}
       expire: {}
     command-role:
+      async: {}
       main: {}
+      remote: {}
     deprecate:
       retention-archive: {}
 
