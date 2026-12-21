@@ -7329,6 +7329,20 @@ static const ParseRuleOption parseRuleOption[CFG_OPTION_TOTAL] =
         PARSE_RULE_OPTION_COMMAND_ROLE_REMOTE_VALID_OPT(BufferSize),                                            // opt/tls-cipher-13
     ),                                                                                                          // opt/tls-cipher-13
     // -----------------------------------------------------------------------------------------------------------------------------
+    PARSE_RULE_OPTION                                                                                               // opt/tls-group
+    (                                                                                                               // opt/tls-group
+        PARSE_RULE_OPTION_NAME("tls-group"),                                                                        // opt/tls-group
+        PARSE_RULE_OPTION_TYPE(String),                                                                             // opt/tls-group
+        PARSE_RULE_OPTION_RESET(true),                                                                              // opt/tls-group
+        PARSE_RULE_OPTION_REQUIRED(false),                                                                          // opt/tls-group
+        PARSE_RULE_OPTION_SECTION(Global),                                                                          // opt/tls-group
+                                                                                                                    // opt/tls-group
+        PARSE_RULE_OPTION_COMMAND_ROLE_MAIN_VALID_OPT(BufferSize),                                                  // opt/tls-group
+        PARSE_RULE_OPTION_COMMAND_ROLE_ASYNC_VALID_OPT(BufferSize),                                                 // opt/tls-group
+        PARSE_RULE_OPTION_COMMAND_ROLE_LOCAL_VALID_OPT(BufferSize),                                                 // opt/tls-group
+        PARSE_RULE_OPTION_COMMAND_ROLE_REMOTE_VALID_OPT(BufferSize),                                                // opt/tls-group
+    ),                                                                                                              // opt/tls-group
+    // -----------------------------------------------------------------------------------------------------------------------------
     PARSE_RULE_OPTION                                                                                         // opt/tls-min-version
     (                                                                                                         // opt/tls-min-version
         PARSE_RULE_OPTION_NAME("tls-min-version"),                                                            // opt/tls-min-version
@@ -7972,6 +7986,7 @@ static const uint8_t optionResolveOrder[] =
     cfgOptTcpKeepAliveInterval,                                                                                 // opt-resolve-order
     cfgOptTlsCipher12,                                                                                          // opt-resolve-order
     cfgOptTlsCipher13,                                                                                          // opt-resolve-order
+    cfgOptTlsGroup,                                                                                             // opt-resolve-order
     cfgOptTlsMinVersion,                                                                                        // opt-resolve-order
     cfgOptTlsServerAddress,                                                                                     // opt-resolve-order
     cfgOptTlsServerAuth,                                                                                        // opt-resolve-order

@@ -26,11 +26,6 @@ Statistics constants
 STRING_EXTERN(TLS_STAT_SERVER_STR,                                  TLS_STAT_SERVER);
 
 /***********************************************************************************************************************************
-Curve used to generate ephemeral Elliptic Curve DH keys
-***********************************************************************************************************************************/
-#define ECDH_CURVE                                                  "prime256v1"
-
-/***********************************************************************************************************************************
 Object type
 ***********************************************************************************************************************************/
 typedef struct TlsServer
@@ -224,12 +219,6 @@ tlsServerNew(
         // Set parameters for generating ephemeral DH keys. Auto selects parameters that match the strength of the certificate key.
         // Also see https://weakdh.org and https://en.wikipedia.org/wiki/Logjam_(computer_security).
         cryptoError(SSL_CTX_set_dh_auto(this->context, 1) != 1, "unable to set auto dh parameters");
-
-        // Set the curve used to generate ephemeral Elliptic Curve DH keys. The OpenSSL macro casts away const on the curve list.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wcast-qual"
-        cryptoError(SSL_CTX_set1_groups_list(this->context, ECDH_CURVE) != 1, "unable to set ecdh curve " ECDH_CURVE);
-#pragma GCC diagnostic pop
 
         // Load certificate and key
         tlsCertKeyLoad(this->context, certFile, keyFile);

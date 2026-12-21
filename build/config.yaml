@@ -982,6 +982,10 @@ option:
   tls-cipher-13:
     inherit: tls-cipher-12
 
+  # TLS allowed groups
+  tls-group:
+    inherit: tls-cipher-12
+
   # TLS minimum version
   tls-min-version:
     section: global

@@ -24,6 +24,7 @@ static struct TlsCommonLocal
 
     String *tlsCipher12;                                            // Allowed ciphers for TLSv1.2
     String *tlsCipher13;                                            // Allowed ciphers for TLSv1.3
+    String *tlsGroup;                                               // Allowed groups for key exchange
     int tlsMinVersion;                                              // Minimum TLS version
 } tlsCommonLocal = {.tlsMinVersion = TLS1_2_VERSION};
 
@@ -192,11 +193,14 @@ tlsCertKeyLoad(SSL_CTX *const context, const String *const certFile, const Strin
 
 /**********************************************************************************************************************************/
 FN_EXTERN void
-tlsInit(const String *const tlsCipher12, const String *const tlsCipher13, const String *const tlsMinVersion)        // {vm_covered}
+tlsInit(
+    const String *const tlsCipher12, const String *const tlsCipher13, const String *const tlsGroup,
+    const String *const tlsMinVersion)
 {
     FUNCTION_TEST_BEGIN();                                                                                          // {vm_covered}
         FUNCTION_TEST_PARAM(STRING, tlsCipher12);                                                                   // {vm_covered}
         FUNCTION_TEST_PARAM(STRING, tlsCipher13);                                                                   // {vm_covered}
+        FUNCTION_TEST_PARAM(STRING, tlsGroup);                                                                      // {vm_covered}
         FUNCTION_TEST_PARAM(STRING, tlsMinVersion);                                                                 // {vm_covered}
     FUNCTION_TEST_END();                                                                                            // {vm_covered}
 
@@ -214,6 +218,7 @@ tlsInit(const String *const tlsCipher12, const String *const tlsCipher13, const 
             tlsCommonLocal.memContext = MEM_CONTEXT_NEW();                                                          // {vm_covered}
             tlsCommonLocal.tlsCipher12 = strDup(tlsCipher12);                                                       // {vm_covered}
             tlsCommonLocal.tlsCipher13 = strDup(tlsCipher13);                                                       // {vm_covered}
+            tlsCommonLocal.tlsGroup = strDup(tlsGroup);                                                             // {vm_covered}
             tlsCommonLocal.tlsMinVersion = strEqZ(tlsMinVersion, "1.3") ? TLS1_3_VERSION : TLS1_2_VERSION;          // {vm_covered}
         }
         MEM_CONTEXT_NEW_END();                                                                                      // {vm_covered}
@@ -273,6 +278,21 @@ tlsContext(const bool verifyPeer)
             cryptoError(                                                                                            // {vm_covered}
                 SSL_CTX_set_ciphersuites(result, strZ(tlsCommonLocal.tlsCipher13)) != 1,                            // {vm_covered}
                 "unable to set TLSv1.3 ciphers");
+        }
+
+        // Set allowed groups when configured. The OpenSSL macro casts away const on the group list.
+        if (tlsCommonLocal.tlsGroup != NULL)                                                                        // {vm_covered}
+        {
+            MEM_CONTEXT_TEMP_BEGIN()                                                                                // {vm_covered}
+            {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-qual"
+                cryptoError(                                                                                        // {vm_covered}
+                    SSL_CTX_set1_groups_list(result, strZ(tlsCommonLocal.tlsGroup)) != 1,                           // {vm_covered}
+                    zNewFmt("unable to set TLS groups '%s'", strZ(tlsCommonLocal.tlsGroup)));                       // {vm_covered}
+#pragma GCC diagnostic pop
+            }
+            MEM_CONTEXT_TEMP_END();                                                                                 // {vm_covered}
         }
     }
 

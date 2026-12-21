@@ -739,6 +739,7 @@ testRun(void)
         hrnCfgArgRawZ(argList, cfgOptLockPath, HRN_PATH "/lock");
         hrnCfgArgRawZ(argList, cfgOptTlsCipher12, "HIGH:MEDIUM:+3DES:!aNULL");
         hrnCfgArgRawZ(argList, cfgOptTlsCipher13, "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256");
+        hrnCfgArgRawZ(argList, cfgOptTlsGroup, "X25519:prime256v1");
         hrnCfgArgRawZ(argList, cfgOptTlsMinVersion, "1.3");
         strLstAddZ(argList, CFGCMD_EXPIRE);
 
@@ -746,6 +747,7 @@ testRun(void)
         TEST_RESULT_STR_Z(tlsCommonLocal.tlsCipher12, "HIGH:MEDIUM:+3DES:!aNULL", "check tls1.2 cipher suites");
         TEST_RESULT_STR_Z(
             tlsCommonLocal.tlsCipher13, "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256", "check tls1.3 cipher suites");
+        TEST_RESULT_STR_Z(tlsCommonLocal.tlsGroup, "X25519:prime256v1", "check tls groups");
         TEST_RESULT_INT(tlsCommonLocal.tlsMinVersion, TLS1_3_VERSION, "check tls minimum version");
         cmdLockReleaseP();
 

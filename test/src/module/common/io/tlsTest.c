@@ -667,12 +667,12 @@ testRun(void)
                 HRN_STORAGE_PUT_Z(storageTest, "openssl.cnf", TEST_OPENSSL_CONF("TLSv1"));
                 TEST_RESULT_INT(CONF_modules_load_file(TEST_PATH "/openssl.cnf", NULL, 0), 1, "load config");
 
-                TEST_RESULT_VOID(tlsInit(NULL, NULL, STRDEF("1.2")), "minimum 1.2");
+                TEST_RESULT_VOID(tlsInit(NULL, NULL, NULL, STRDEF("1.2")), "minimum 1.2");
                 TEST_ASSIGN(context, tlsContext(true), "new context");
                 TEST_RESULT_INT(SSL_CTX_get_min_proto_version(context), TLS1_2_VERSION, "lower config minimum raised to 1.2");
                 SSL_CTX_free(context);
 
-                TEST_RESULT_VOID(tlsInit(NULL, NULL, STRDEF("1.3")), "minimum 1.3");
+                TEST_RESULT_VOID(tlsInit(NULL, NULL, NULL, STRDEF("1.3")), "minimum 1.3");
                 TEST_ASSIGN(context, tlsContext(true), "new context");
                 TEST_RESULT_INT(SSL_CTX_get_min_proto_version(context), TLS1_3_VERSION, "lower config minimum raised to 1.3");
                 SSL_CTX_free(context);
@@ -684,7 +684,7 @@ testRun(void)
                 HRN_STORAGE_PUT_Z(storageTest, "openssl.cnf", TEST_OPENSSL_CONF("TLSv1.3"));
                 TEST_RESULT_INT(CONF_modules_load_file(TEST_PATH "/openssl.cnf", NULL, 0), 1, "load config");
 
-                TEST_RESULT_VOID(tlsInit(NULL, NULL, STRDEF("1.2")), "minimum 1.2");
+                TEST_RESULT_VOID(tlsInit(NULL, NULL, NULL, STRDEF("1.2")), "minimum 1.2");
                 TEST_ASSIGN(context, tlsContext(true), "new context");
                 TEST_RESULT_INT(SSL_CTX_get_min_proto_version(context), TLS1_3_VERSION, "higher config minimum kept");
                 SSL_CTX_free(context);
@@ -1001,7 +1001,8 @@ testRun(void)
 
             HRN_FORK_CHILD_BEGIN(.prefix = "test server", .timeout = 5000)
             {
-                TEST_RESULT_VOID(tlsInit(STRDEF("eNULL"), STRDEF("TLS_AES_256_GCM_SHA384"), STRDEF("1.2")), "disallow TLS 1.2");
+                TEST_RESULT_VOID(
+                    tlsInit(STRDEF("eNULL"), STRDEF("TLS_AES_256_GCM_SHA384"), NULL, STRDEF("1.2")), "disallow TLS 1.2");
 
                 // Start server to test various certificate errors
                 TEST_ERROR_MULTI(
@@ -1027,7 +1028,8 @@ testRun(void)
                 hrnServerScriptClose(tls);
 
                 TEST_RESULT_VOID(
-                    tlsInit(STRDEF("COMPLEMENTOFALL"), STRDEF("TLS_AES_128_GCM_SHA256"), STRDEF("1.2")), "disallow TLS 1.3");
+                    tlsInit(STRDEF("COMPLEMENTOFALL"), STRDEF("TLS_AES_128_GCM_SHA256"), NULL, STRDEF("1.2")),
+                    "disallow TLS 1.3");
 
                 TEST_ERROR_MULTI(
                     ioClientOpen(
@@ -1048,7 +1050,61 @@ testRun(void)
         }
         HRN_FORK_END();
 
-        TEST_RESULT_VOID(tlsInit(NULL, NULL, STRDEF("1.2")), "init null tls ciphers");
+        // -------------------------------------------------------------------------------------------------------------------------
+        TEST_TITLE("fail on mismatch between allowed TLS groups");
+
+        HRN_FORK_BEGIN()
+        {
+            const unsigned int testPort = hrnServerPortNext();
+
+            HRN_FORK_CHILD_BEGIN(.prefix = "test server", .timeout = 5000)
+            {
+                TEST_RESULT_VOID(tlsInit(NULL, NULL, STRDEF("prime256v1"), STRDEF("1.2")), "allow prime256v1");
+
+                TEST_ERROR_MULTI(
+                    hrnServerRunP(
+                        HRN_FORK_CHILD_READ(), hrnServerProtocolTls, testPort, .certificate = STRDEF(HRN_SERVER_CERT),
+                        .key = STRDEF(HRN_SERVER_KEY), .address = STRDEF("::1")),
+                    ServiceError,
+                    // TLS >= 3
+                    "TLS error [1:167772261] no suitable key share",
+                    // TLS < 3
+                    "TLS error [1:337604709] no suitable key share");
+            }
+            HRN_FORK_CHILD_END();
+
+            HRN_FORK_PARENT_BEGIN(.prefix = "test client", .timeout = 1000)
+            {
+                IoWrite *const tls = hrnServerScriptBegin(HRN_FORK_PARENT_WRITE(0));
+
+                // -----------------------------------------------------------------------------------------------------------------
+                TEST_TITLE("group mismatch");
+
+                hrnServerScriptAccept(tls);
+                hrnServerScriptClose(tls);
+
+                TEST_RESULT_VOID(tlsInit(NULL, NULL, STRDEF("secp384r1"), STRDEF("1.2")), "allow secp384r1");
+
+                TEST_ERROR_MULTI(
+                    ioClientOpen(
+                        tlsClientNewP(
+                            sckClientNew(STRDEF("::1"), testPort, 5000, 5000), STRDEF("::1"), 0, 0, true,
+                            .caFile = STRDEF(HRN_SERVER_CA))),
+                    ServiceError,
+                    // TLS >= 3
+                    "TLS error [1:167773200] sslv3 alert handshake failure",
+                    // TLS < 3
+                    "TLS error [1:336151568] sslv3 alert handshake failure",
+                    // TLS >= 3 Fedora/Alpine
+                    "TLS error [1:167773200] ssl/tls alert handshake failure",
+                    // TLS >= 4
+                    "TLS error [1:167773200] tls alert handshake failure");
+            }
+            HRN_FORK_PARENT_END();
+        }
+        HRN_FORK_END();
+
+        TEST_RESULT_VOID(tlsInit(NULL, NULL, NULL, STRDEF("1.2")), "init null tls ciphers and groups");
 
         // Server on IPv6
         // -------------------------------------------------------------------------------------------------------------------------

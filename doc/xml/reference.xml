@@ -487,6 +487,20 @@
                         <example>TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256</example>
                     </config-key>
 
+                    <config-key id="tls-group" name="TLS Groups">
+                        <summary>Allowed TLS key exchange groups.</summary>
+
+                        <text>
+                            <p>All TLS connections between the <backrest/> client and server are encrypted. By default, connections to object stores (e.g. <proper>S3</proper>) are also encrypted.</p>
+
+                            <p>The accepted key exchange groups can be adjusted if need arises. Groups are listed in order of preference and must be supported by the underlying <proper>OpenSSL</proper> library, e.g. <id>X25519MLKEM768</id> requires <proper>OpenSSL</proper> &gt;= 3.5. If unset (the default), the default of the underlying <proper>OpenSSL</proper> library applies.</p>
+
+                            <admonition type="note">This option is ignored for repository storage connections when <br-option>repo-storage-verify-tls=n</br-option>.</admonition>
+                        </text>
+
+                        <example>X25519:prime256v1</example>
+                    </config-key>
+
                     <config-key id="tls-min-version" name="TLS Minimum Version">
                         <summary>Minimum TLS version.</summary>
 
@@ -1462,7 +1476,7 @@
                         <text>
                             <p>This option provides the ability to enable/disable verification of the storage (e.g. S3, Azure) server TLS certificate. Disabling should only be used for testing or other scenarios where a certificate has been self-signed.</p>
 
-                            <p>Disabling also removes the TLSv1.2 minimum and ignores the <br-option>tls-cipher-12</br-option>, <br-option>tls-cipher-13</br-option>, and <br-option>tls-min-version</br-option> options for repository storage connections.</p>
+                            <p>Disabling also removes the TLSv1.2 minimum and ignores the <br-option>tls-cipher-12</br-option>, <br-option>tls-cipher-13</br-option>, <br-option>tls-group</br-option>, and <br-option>tls-min-version</br-option> options for repository storage connections.</p>
                         </text>
 
                         <example>n</example>
